@@ -135,9 +135,11 @@ const handleImageError = (event) => {
 
 .item-trailing {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
   min-width: 0;
+  max-width: 45%;
 }
 
 .sequence-number {
@@ -197,18 +199,16 @@ const handleImageError = (event) => {
   font-size: 16px;
   color: #1a1a1a;
   margin-bottom: 2px;
-  white-space: nowrap;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
 }
 
-/* 歌名文本块：text-overflow 只能作用在块容器上，故单独承载裁剪 */
 .title-text {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 /* 打印用重播标识 */
@@ -242,20 +242,15 @@ const handleImageError = (event) => {
 .song-artist {
   font-size: 14px;
   color: #636366;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .requester-info,
 .votes-info {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   font-size: 12px;
   color: #636366;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
 }
 
@@ -267,8 +262,8 @@ const handleImageError = (event) => {
 
 .value {
   color: #1a1a1a;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* 两列窄版排布 */
@@ -372,12 +367,6 @@ const handleImageError = (event) => {
   .song-title {
     color: #1a1a1a !important;
     font-size: 16px !important;
-    white-space: nowrap !important;
-  }
-
-  .title-text {
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
   }
 
   .song-artist,
@@ -396,8 +385,6 @@ const handleImageError = (event) => {
     display: flex !important;
     align-items: center !important;
     font-size: 12px !important;
-    white-space: nowrap !important;
-    flex-shrink: 0 !important;
   }
 }
 

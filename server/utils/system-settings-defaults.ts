@@ -24,9 +24,14 @@ export const normalizeScheduleVisibilitySettings = (settings) => {
 export const SYSTEM_SETTINGS_DEFAULTS = {
   telemetryEnabled: true,
   enablePlayTimeSelection: false,
+  broadcastEnhancedSafety: true,
   playSlotRequired: false,
   siteTitle: 'VoiceHub',
+  organizationLabelZh: '',
+  organizationLabelEn: '',
   siteLogoUrl: '/favicon.ico',
+  siteLogoSquareUrl: null,
+  siteLogoDarkUrl: null,
   schoolLogoHomeUrl: null,
   schoolLogoPrintUrl: null,
   siteDescription: '校园广播站点歌系统 - 让你的声音被听见',
@@ -139,7 +144,11 @@ export const SYSTEM_SETTINGS_DEFAULTS = {
 
 export const PUBLIC_SETTINGS_FIELDS = [
   'siteTitle',
+  'organizationLabelZh',
+  'organizationLabelEn',
   'siteLogoUrl',
+  'siteLogoSquareUrl',
+  'siteLogoDarkUrl',
   'schoolLogoHomeUrl',
   'schoolLogoPrintUrl',
   'siteDescription',

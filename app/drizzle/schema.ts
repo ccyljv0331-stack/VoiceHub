@@ -87,6 +87,10 @@ export const playTimes = pgTable(
     // 默认播出时段：用户投稿未选择时段时自动预选。同一时间最多一个，
     // 由下方部分唯一索引在数据库层兜底，不依赖调用方自觉。
     isDefault: boolean('isDefault').default(false).notNull(),
+    broadcastAutoStart: boolean('broadcastAutoStart').default(false).notNull(),
+    broadcastAutoChangedAt: timestamp('broadcastAutoChangedAt'),
+    broadcastStopAtEnd: boolean('broadcastStopAtEnd').default(false).notNull(),
+    broadcastMarkPlayed: boolean('broadcastMarkPlayed').default(false).notNull(),
   },
   (table) => [
     uniqueIndex('play_time_single_default_unique')
@@ -205,6 +209,27 @@ export const schedules = pgTable('Schedule', {
   index('schedule_published_date_idx').on(table.isDraft, table.playDate)
 ]);
 
+// 单一播出端。重复控制和曲目完成事件由数据库事务串行处理。
+export const broadcastPlayback = pgTable('BroadcastPlayback', {
+  id: integer('id').primaryKey(),
+  device: uuid('device').notNull(),
+  userId: integer('userId').notNull(),
+  authSession: text('authSession').notNull(),
+  expiresAt: timestamp('expiresAt').notNull(),
+  armedAt: timestamp('armedAt'),
+  run: uuid('run'),
+  playDate: date('playDate', { mode: 'string' }),
+  slotId: integer('slotId'),
+  queue: jsonb('queue').$type<number[]>(),
+  cursor: integer('cursor').default(0).notNull(),
+});
+
+// 同一天同一时段只触发一次自动开播。手动开播同样占用该时段的自动机会。
+export const broadcastStarts = pgTable('BroadcastStart', {
+  playDate: date('playDate', { mode: 'string' }).notNull(),
+  slotId: integer('slotId').notNull().references(() => playTimes.id, { onDelete: 'cascade' }),
+}, (table) => [primaryKey({ columns: [table.playDate, table.slotId] })]);
+
 // 排期备选池表
 export const scheduleSongPool = pgTable('ScheduleSongPool', {
   id: serial('id').primaryKey(),
@@ -271,28 +296,13 @@ export const astrbotBindingCodes = pgTable('AstrbotBindingCode', {
 }, (table) => [primaryKey({ columns: [table.userId, table.platform] }),
   uniqueIndex('AstrbotBindingCode_hash_unique').on(table.codeHash)]);
 
-// 绑定链接票据：由机器人在会话内发起，用户在浏览器确认后才落库为绑定。
-// consumedByUserId 记录确认账号，用于重试幂等（同一账号重复确认返回成功）。
-export const astrbotBindTickets = pgTable('AstrbotBindTicket', {
-  tokenHash: text('tokenHash').primaryKey(),
-  platform: text('platform').notNull(),
-  adapter: text('adapter').notNull(),
-  umo: text('umo').notNull(),
-  createdAt: timestamp('createdAt').defaultNow().notNull(),
-  expiresAt: timestamp('expiresAt', { withTimezone: true }).notNull(),
-  consumedAt: timestamp('consumedAt', { withTimezone: true }),
-  consumedByUserId: integer('consumedByUserId')
-}, (table) => [index('AstrbotBindTicket_expires_idx').on(table.expiresAt)]);
-
 // 每个用户每个平台一条绑定；适配器名与 UMO 实例名分离存储。
 export const astrbotBindings = pgTable('AstrbotBinding', {
   userId: integer('userId').notNull().references(() => users.id, { onDelete: 'cascade' }),
   platform: text('platform').notNull(),
   adapter: text('adapter').notNull(),
   umo: text('umo').notNull(),
-  boundAt: timestamp('boundAt').defaultNow().notNull(),
-  // 仅由本人验证后授予，每次重新绑定使用不同标识。
-  passwordResetGrantId: uuid('passwordResetGrantId')
+  boundAt: timestamp('boundAt').defaultNow().notNull()
 }, (table) => [primaryKey({ columns: [table.userId, table.platform] }), uniqueIndex('AstrbotBinding_umo_unique').on(table.umo)]);
 
 // AstrBot 待投递队列：插件无法被 VoiceHub 访问（内网/NAT）时，由插件主动轮询取件。
@@ -338,10 +348,15 @@ export const systemSettings = pgTable('SystemSettings', {
   instanceId: text('instance_id'),
   telemetryEnabled: boolean('telemetryEnabled').default(true).notNull(),
   enablePlayTimeSelection: boolean('enablePlayTimeSelection').default(false).notNull(),
+  broadcastEnhancedSafety: boolean('broadcastEnhancedSafety').default(true).notNull(),
   // 点歌时播出日期+时段是否强制必选（全局总开关，依赖 enablePlayTimeSelection）
   playSlotRequired: boolean('playSlotRequired').default(false).notNull(),
   siteTitle: text('siteTitle'),
+  organizationLabelZh: text('organizationLabelZh').default('').notNull(),
+  organizationLabelEn: text('organizationLabelEn').default('').notNull(),
   siteLogoUrl: text('siteLogoUrl'),
+  siteLogoSquareUrl: text('siteLogoSquareUrl'),
+  siteLogoDarkUrl: text('siteLogoDarkUrl'),
   schoolLogoHomeUrl: text('schoolLogoHomeUrl'),
   schoolLogoPrintUrl: text('schoolLogoPrintUrl'),
   siteDescription: text('siteDescription'),

@@ -12,7 +12,11 @@
         <NuxtLink to="/" class="flex items-center gap-2.5 group">
           <!-- Logo 图标 -->
           <div class="flex-shrink-0 group-hover:scale-110 transition-all duration-300">
-            <img src="/assets/logo.png" alt="VoiceHub Logo" class="w-8 h-8 object-contain" >
+            <img
+              :src="siteLogoSquareDisplayUrl || '/assets/logo.png'"
+              :alt="siteTitle || 'VoiceHub'"
+              class="h-8 w-8 object-contain"
+            >
           </div>
           <!-- 品牌文字 -->
           <div class="flex flex-col justify-center">
@@ -118,6 +122,7 @@
 import {
   LayoutDashboard,
   CalendarDays,
+  Radio,
   Printer,
   Music2,
   BarChart3,
@@ -139,12 +144,14 @@ import {
   ShieldCheck,
   Activity,
   ScrollText,
+  ArrowUpCircle,
   FileText
 } from '@lucide/vue'
 import { useLocale } from '~/utils/locale'
 
 const avatarError = ref(false)
 const { admin } = useLocale()
+const { siteLogoSquareDisplayUrl } = useSiteConfig()
 const locale = computed(() => admin.value?.sidebar || {})
 
 const props = defineProps({
@@ -178,6 +185,7 @@ const menuGroups = computed(() => [
   {
     section: locale.value.sections?.content || '内容管理',
     items: [
+      { icon: Radio, label: locale.value.menu?.playback || '播放控制', id: 'playback' },
       { icon: CalendarDays, label: locale.value.menu?.schedule || '排班管理', id: 'schedule' },
       { icon: Printer, label: locale.value.menu?.print || '打印管理', id: 'print' },
       { icon: Music2, label: locale.value.menu?.songs || '点歌管理', id: 'songs' },
@@ -193,7 +201,7 @@ const menuGroups = computed(() => [
     section: locale.value.sections?.users || '用户管理',
     items: [
       { icon: Users, label: locale.value.menu?.users || '用户管理', id: 'users' },
-      { icon: GraduationCap, label: locale.value.menu?.gradeClass || '年级班级', id: 'grade-class' }
+      { icon: GraduationCap, label: locale.value.menu?.gradeClass || '分类字段', id: 'grade-class' }
     ]
   },
   {
@@ -212,6 +220,7 @@ const menuGroups = computed(() => [
       { icon: Ticket, label: locale.value.menu?.cardCodes || '卡密管理', id: 'card-codes' },
       { icon: ListMusic, label: locale.value.menu?.musicSource || '音源控制', id: 'music-source' },
       { icon: Globe, label: locale.value.menu?.siteConfig || '站点配置', id: 'site-config' },
+      { icon: ArrowUpCircle, label: locale.value.menu?.systemUpdate || '系统升级', id: 'system-update' },
       { icon: Database, label: locale.value.menu?.database || '数据库', id: 'database' },
       { icon: Activity, label: locale.value.menu?.systemBoard || '系统看板', id: 'system-board' },
       { icon: ScrollText, label: locale.value.menu?.auditLog || '日志审计', id: 'audit-log' },

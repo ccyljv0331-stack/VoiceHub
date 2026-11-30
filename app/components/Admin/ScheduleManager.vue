@@ -129,15 +129,21 @@
     <!-- 播出时段选择器 (如果启用) -->
     <div
       v-if="playTimeEnabled"
+      ref="playTimeSelector"
       class="flex items-center gap-3 bg-bg-secondary-30 border border-border-secondary rounded-lg p-3"
+      :class="{ 'slot-selection-warning': showPlayTimeWarning }"
     >
       <CustomSelect
         :model-value="selectedPlayTime"
         :label="locale.playTime"
+        :placeholder="locale.selectSchedulePlayTime"
         :options="playTimeOptions"
         class-name="w-full"
         @update:model-value="handlePlayTimeSelect"
       />
+      <span class="sr-only" role="status">
+        {{ showPlayTimeWarning ? locale.selectSchedulePlayTime : '' }}
+      </span>
     </div>
 
     <!-- 加载状态 -->
@@ -560,7 +566,7 @@
                     </button>
 
                     <!-- 备选池：加入排期按钮 -->
-                    <button :disabled="!can('schedule:write')"
+                    <button :disabled="needsPlayTimeSelection || !can('schedule:write')"
                       class="flex items-center justify-center lg:hidden p-2 rounded-full bg-primary-hover-20 text-primary hover:bg-primary-hover-30 active:scale-95 transition-all flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                       v-if="activeTab === 'pool'"
                       :title="locale.addToSchedule"
@@ -580,7 +586,7 @@
                     </button>
 
                     <!-- 非备选池：加入排期按钮（移动端） -->
-                    <button :disabled="!can('schedule:write')"
+                    <button :disabled="needsPlayTimeSelection || !can('schedule:write')"
                       class="flex items-center justify-center lg:hidden p-2 rounded-full bg-primary-hover-20 text-primary hover:bg-primary-hover-30 active:scale-95 transition-all flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                       v-if="activeTab !== 'pool'"
                       :title="locale.addToSchedule"
@@ -737,7 +743,7 @@
             >
               <div class="flex gap-1">
                 <button
-                  :disabled="(
+                  :disabled="checkingDrafts || needsPlayTimeSelection || (
                     !hasChanges && localScheduledSongs.length === 0 && !hasUnpublishedDrafts
                   ) || !can('schedule:write')"
                   class="flex items-center justify-center p-2 bg-bg-primary border border-border-secondary hover:bg-bg-tertiary text-text-tertiary hover:text-text-primary rounded-xl transition-all group relative disabled:opacity-50 disabled:cursor-not-allowed"
@@ -772,7 +778,7 @@
                   >
                 </button>
                 <button
-                  :disabled="(localScheduledSongs.length === 0) || !can('songs:write')"
+                  :disabled="isTemporarySchedule || localScheduledSongs.length === 0 || !can('songs:write')"
                   class="flex items-center justify-center p-2 bg-bg-primary border border-border-secondary hover:bg-bg-tertiary text-text-tertiary hover:text-success rounded-xl transition-all group relative disabled:opacity-50 disabled:cursor-not-allowed"
                   @click="markAllAsPlayed"
                 >
@@ -801,7 +807,7 @@
                   >
                 </button>
                 <button
-                  :disabled="(autoScheduleCandidates.length === 0) || !can('schedule:write')"
+                  :disabled="needsPlayTimeSelection || autoScheduleCandidates.length === 0 || !can('schedule:write')"
                   class="flex items-center justify-center p-2 bg-bg-primary border border-border-secondary hover:bg-bg-tertiary text-text-tertiary hover:text-primary rounded-xl transition-all group relative disabled:opacity-50 disabled:cursor-not-allowed"
                   @click="openAutoScheduleDialog"
                 >
@@ -811,7 +817,7 @@
                     >{{ locale.autoSchedule }}</span
                   >
                 </button>
-                <button :disabled="!can('schedule:write')"
+                <button :disabled="isTemporarySchedule || !can('schedule:write')"
                   class="flex items-center justify-center p-2 bg-bg-primary border border-border-secondary hover:bg-bg-tertiary text-text-tertiary hover:text-info rounded-xl transition-all group relative disabled:opacity-50 disabled:cursor-not-allowed"
                   @click="openMoveDateDialog"
                 >
@@ -821,7 +827,7 @@
                     >{{ locale.moveDate }}</span
                   >
                 </button>
-                <button :disabled="!can('schedule:write')"
+                <button :disabled="isTemporarySchedule || !can('schedule:write')"
                   class="flex items-center justify-center p-2 bg-bg-primary border border-border-secondary hover:bg-bg-tertiary text-text-tertiary hover:text-primary rounded-xl transition-all group relative disabled:opacity-50 disabled:cursor-not-allowed"
                   @click="openCopyDateDialog"
                 >
@@ -845,14 +851,7 @@
               </div>
               <div class="h-6 w-[1px] bg-bg-tertiary mx-1" />
               <button
-                :disabled="(!canPublish) || !can('schedule:write')"
-                class="flex items-center gap-2 px-4 py-2 bg-success-10 hover:bg-success-20 text-success text-[10px] font-black rounded-xl border border-success-20 transition-all uppercase tracking-widest active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
-                @click="publishSchedule"
-              >
-                <Send class="w-3 h-3" /> {{ locale.publishSchedule }}
-              </button>
-              <button
-                :disabled="(!hasChanges) || !can('schedule:write')"
+                :disabled="!canPublish || !can('schedule:write')"
                 class="flex items-center gap-2 px-5 py-2 bg-primary-hover hover:bg-primary text-text-primary text-[10px] font-black rounded-xl shadow-lg shadow-[var(--primary-glow)] transition-all uppercase tracking-widest active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
                 @click="saveSequence"
               >
@@ -1052,7 +1051,7 @@
 
                   <div class="flex items-center gap-2">
                     <button :disabled="!can('schedule:write')"
-                      v-if="schedule.isDraft"
+                      v-if="schedule.isDraft && !isTemporarySchedule"
                       class="flex items-center justify-center p-1.5 rounded-lg bg-success-10 hover:bg-success-20 text-success border border-success-20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       :title="locale.publishThisDraft"
                       @click="publishSingleDraft(schedule)"
@@ -1121,7 +1120,7 @@
           <FileSpreadsheet class="w-4 h-4" />
           <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.exportPlaylistShort }}</span>
         </button>
-        <button :disabled="!can('schedule:write')"
+        <button :disabled="checkingDrafts || needsPlayTimeSelection || !can('schedule:write')"
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-text-tertiary rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :title="locale.saveDraft"
           @click="saveDraft"
@@ -1129,7 +1128,7 @@
           <Save class="w-4 h-4" />
           <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.saveDraftShort }}</span>
         </button>
-        <button :disabled="!can('songs:write')"
+        <button :disabled="isTemporarySchedule || !can('songs:write')"
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-success rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :title="locale.markAllPlayed"
           @click="markAllAsPlayed"
@@ -1137,7 +1136,7 @@
           <CheckCircle2 class="w-4 h-4" />
           <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.markAllPlayedShort }}</span>
         </button>
-        <button :disabled="!can('schedule:write')"
+        <button :disabled="isTemporarySchedule || !can('schedule:write')"
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-info rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :title="locale.moveDate"
           @click="openMoveDateDialog"
@@ -1145,7 +1144,7 @@
           <ArrowRight class="w-4 h-4" />
           <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.moveDateShort }}</span>
         </button>
-        <button :disabled="!can('schedule:write')"
+        <button :disabled="isTemporarySchedule || !can('schedule:write')"
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-primary rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :title="locale.copyDate"
           @click="openCopyDateDialog"
@@ -1174,15 +1173,6 @@
         </button>
         <button
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-primary rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          :disabled="(!canPublish) || !can('schedule:write')"
-          :title="locale.publishOnly"
-          @click="publishSchedule"
-        >
-          <Send class="w-4 h-4" />
-          <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.publishScheduleShort }}</span>
-        </button>
-        <button
-          class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-primary rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :disabled="(refreshingAllDurations.running) || !can('songs:write')"
           :title="refreshingAllDurations.running ? `${locale.refreshPageDurations} (${refreshingAllDurations.progress})` : locale.refreshPageDurations"
           @click="refreshAllDurations"
@@ -1190,7 +1180,7 @@
           <RefreshCcw class="w-4 h-4" :class="{ 'animate-spin': refreshingAllDurations.running }" />
           <span class="text-[9px] font-bold whitespace-nowrap">{{ locale.refreshPageDurationsShort }}</span>
         </button>
-        <button :disabled="!can('schedule:write')"
+        <button :disabled="needsPlayTimeSelection || !can('schedule:write')"
           class="w-12 shrink-0 flex flex-col items-center justify-center gap-0.5 py-1.5 bg-bg-secondary border border-border-secondary text-primary rounded-lg active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           :title="locale.autoSchedule"
           @click="openAutoScheduleDialog"
@@ -1203,7 +1193,7 @@
 
     <!-- 主要操作 -->
     <button
-      :disabled="(!hasChanges) || !can('schedule:write')"
+      :disabled="!canPublish || !can('schedule:write')"
       class="shrink-0 px-3 py-2 bg-primary-hover hover:bg-primary text-text-primary text-[10px] font-black uppercase tracking-wider rounded-lg shadow-lg shadow-[var(--primary-glow)] transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex flex-col items-center justify-center gap-0.5"
       @click="saveSequence"
     >
@@ -1987,7 +1977,7 @@
           <FolderPlus class="w-3 h-3" />
           <span>{{ locale.addSingleToPool }}</span>
         </button>
-        <button :disabled="!can('schedule:write')"
+        <button :disabled="needsPlayTimeSelection || !can('schedule:write')"
           v-if="activeTab === 'normal' || activeTab === 'all' || activeTab === 'replay' || activeTab === 'pool'"
           class="hidden lg:flex items-center gap-2 w-full px-3 py-1.5 rounded-lg text-[11px] font-bold text-text-primary hover:bg-bg-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           @click="addSongToSchedule(contextMenuSong); contextMenuOpen = false"
@@ -2084,6 +2074,7 @@ import { convertToHttps, getCoverThumbUrl, getNeteaseCookie } from '~/utils/url'
 import { useLocale } from '~/utils/locale'
 import { useServerErrors } from '~/composables/useLocaleText'
 import { formatDuration, addDaysToString, getDaysBetween } from '~/utils/timeUtils'
+import { summarizeScheduleDuration } from '~/utils/schedule-duration'
 import { BUILTIN_PLATFORMS, getPlatformDisplayName } from '~/utils/platforms'
 import {
   autoSchedule,
@@ -2093,7 +2084,6 @@ import {
   filterByExpectedPlacement,
   countExpectedDateHits
 } from '~/utils/autoSchedule'
-import { countSchedulesWithPlayTime } from '~/utils/schedulePlayTime'
 import { getMusicUrlResult, isKnownInvalidQqAudioUrl } from '~/utils/musicUrl'
 import { SUSPICIOUS_DURATION_SECONDS, isSuspiciousSongDuration } from '~/utils/song-duration'
 
@@ -2214,7 +2204,7 @@ const getScheduleDateValue = (playDate) => {
 
 // 响应式数据
 const selectedDate = useState('adminSelectedDate', getTodayDateValue)
-const loading = ref(false)
+const loading = ref(true)
 const songSortOption = ref('votes-desc')
 const hasChanges = ref(false)
 const searchQuery = ref('')
@@ -2305,6 +2295,10 @@ const playSong = (songOrSchedule) => {
     ? localScheduledSongs.value.findIndex((item) => item === songOrSchedule)
     : -1
   if (index >= 0) {
+    if (isTemporarySchedule.value) {
+      playSongWithQueue(song, localScheduledSongs.value.map((item) => item.song))
+      return
+    }
     const items = localScheduledSongs.value.map((item) => ({ ...item, song: { ...item.song } }))
     playSongWithQueue(song, undefined, {
       items,
@@ -2965,31 +2959,30 @@ const replayRequests = ref([])
 const scheduledSongIds = ref(new Set())
 
 // 已排期歌曲的总时长（秒）
-const scheduledTotalDuration = computed(() => {
-  return localScheduledSongs.value.reduce((sum, s) => {
-    const dur = s.song && typeof s.song.durationSeconds === 'number' ? s.song.durationSeconds : 0
-    return sum + dur
-  }, 0)
-})
+const scheduledTotalDuration = computed(() => summarizeScheduleDuration(localScheduledSongs.value).seconds)
 
 // 计算是否有未发布的草稿
 const hasUnpublishedDrafts = computed(() => {
   return localScheduledSongs.value.some((schedule) => schedule.isDraft)
 })
 
-// 计算是否有变化或有未发布的草稿
-const canPublish = computed(() => {
-  return (hasChanges.value && localScheduledSongs.value.length > 0) || hasUnpublishedDrafts.value
-})
-
 // 草稿相关数据
 const drafts = ref([])
+const checkingDrafts = ref(false)
 const isDraftMode = ref(false)
 
 // 播出时段相关
 const playTimes = ref([])
 const playTimeEnabled = ref(false)
-const selectedPlayTime = ref('')
+const selectedPlayTime = ref(null)
+const needsPlayTimeSelection = computed(() => playTimeEnabled.value && selectedPlayTime.value === null)
+const isTemporarySchedule = computed(() => playTimeEnabled.value && selectedPlayTime.value === '')
+const canPublish = computed(() =>
+  !needsPlayTimeSelection.value && !isTemporarySchedule.value && (hasChanges.value || hasUnpublishedDrafts.value)
+)
+const playTimeSelector = ref(null)
+const showPlayTimeWarning = ref(false)
+let playTimeWarningTimer
 const selectedFilterPlayTime = ref('all')
 
 // 待排歌曲的播出时段筛选选项
@@ -3012,7 +3005,7 @@ const filterPlayTimeOptions = computed(() => {
 
 // 播出时段选项
 const playTimeOptions = computed(() => {
-  const options = [{ label: locale.value.noPlayTimeAllDay, value: '' }]
+  const options = [{ label: locale.value.unspecifiedPlayTime, value: '' }]
   if (playTimes.value) {
     playTimes.value.forEach((pt) => {
       let label = pt.name
@@ -3100,7 +3093,7 @@ const { currentLocale } = useLocale()
 const platformTagClass = (platform) => BUILTIN_PLATFORMS.includes(platform) ? platform : 'plugin'
 const platformLabel = (platform) => getPlatformDisplayName(platform, null, currentLocale.value)
 
-// 卡片已在姓名后单独展示年级/班级，去掉重名消歧的括号后缀避免重复
+// 卡片已在姓名后单独展示年级和班级，去掉重名消歧的括号后缀避免重复
 const stripDisambiguationSuffix = (name) => (name || '').replace(/（[^（）]*）$/, '')
 
 // 服务
@@ -3518,7 +3511,19 @@ const handlePlayTimeSelect = (value) => {
       return
     }
   }
+  clearTimeout(playTimeWarningTimer)
+  showPlayTimeWarning.value = false
   selectedPlayTime.value = value
+}
+
+const warnPlayTimeOnDrop = async () => {
+  clearTimeout(playTimeWarningTimer)
+  showPlayTimeWarning.value = false
+  await nextTick()
+  if (!playTimeSelector.value || !needsPlayTimeSelection.value) return
+  showPlayTimeWarning.value = true
+  playTimeSelector.value.scrollIntoView({ block: 'nearest' })
+  playTimeWarningTimer = setTimeout(() => { showPlayTimeWarning.value = false }, 1800)
 }
 
 // 处理学期选择
@@ -3619,6 +3624,7 @@ const scrollToDateElement = (behavior = 'smooth') => {
 // 清理事件监听器
 onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
+  clearTimeout(playTimeWarningTimer)
 
   if (unregisterBeforeNavigate) {
     unregisterBeforeNavigate()
@@ -4477,6 +4483,7 @@ const handleAutoScheduleEscape = (e) => {
 
 // 打开/关闭/重置时保留用户上次的排期配置（由 localStorage 记忆）
 const openAutoScheduleDialog = () => {
+  if (needsPlayTimeSelection.value) return
   if (!can('schedule:write')) return
   cancelAutoScheduleRun()
   autoScheduleResult.value = { songs: [], totalDuration: 0, diff: 0, absDiff: 0 }
@@ -4758,7 +4765,7 @@ const goToNextPlan = () => {
 }
 
 const confirmAutoSchedule = () => {
-  if (!can('schedule:write')) return
+  if (needsPlayTimeSelection.value || !can('schedule:write')) return
   const candidateIds = autoScheduleResult.value.candidateIds || new Set()
   // 固定歌曲不在候选池中，不能按候选 id 过滤，否则会被当成失效候选丢弃
   const confirmed = autoScheduleResult.value.songs.filter(
@@ -4781,8 +4788,7 @@ const confirmAutoSchedule = () => {
       isNew: true,
       isLocalOnly: true
     }
-    scheduledSongIds.value.add(song.id)
-    setSongScheduledFlag(song.id, true)
+    updateSongScheduledFlag(song.id, true)
     localScheduledSongs.value.push(newSchedule)
     hasChanges.value = true
     appliedCount++
@@ -4904,12 +4910,17 @@ const updateLocalScheduledSongs = () => {
   console.log('当天已发布排期:', todaySchedules.length)
   console.log('当天草稿排期:', todayDrafts.length)
 
-  // 合并已发布和草稿排期
-  let allSchedules = [...todaySchedules, ...todayDrafts]
+  // 每个时段优先显示草稿，公示版保留在数据库中。
+  const draftSlots = new Set(todayDrafts.map((draft) => draft.playTimeId ?? null))
+  let allSchedules = [...todaySchedules.filter((item) => !draftSlots.has(item.playTimeId ?? null)), ...todayDrafts]
 
   // 如果选择了特定播出时段，进行过滤
-  if (selectedPlayTime.value) {
-    allSchedules = allSchedules.filter((s) => s.playTimeId === parseInt(selectedPlayTime.value))
+  if (needsPlayTimeSelection.value) {
+    allSchedules = []
+  } else if (isTemporarySchedule.value) {
+    allSchedules = todayDrafts.filter((draft) => draft.playTimeId == null)
+  } else if (selectedPlayTime.value) {
+    allSchedules = allSchedules.filter((s) => s.playTimeId === Number(selectedPlayTime.value))
   }
 
   // 按 sequence 字段排序
@@ -4921,7 +4932,7 @@ const updateLocalScheduledSongs = () => {
 
   // 更新已排期歌曲ID集合（包括草稿）
   scheduledSongIds.value = new Set(
-    [...publicSchedules.value, ...drafts.value]
+    [...publicSchedules.value, ...drafts.value.filter((draft) => !playTimeEnabled.value || draft.playTimeId != null)]
       .filter((s) => s.song && s.song.id)
       .map((s) => s.song.id)
   )
@@ -5018,6 +5029,10 @@ const dropToSequence = async (event) => {
     const dragData = JSON.parse(data)
 
     if (dragData.type === 'add-to-schedule') {
+      if (needsPlayTimeSelection.value) {
+        void warnPlayTimeOnDrop()
+        return
+      }
       addSongToScheduleFromDrag(event)
     }
   } catch (err) {
@@ -5052,6 +5067,10 @@ const dropReorder = async (event, dropIndex) => {
       localScheduledSongs.value = newOrder
       hasChanges.value = true
     } else if (dragData.type === 'add-to-schedule') {
+      if (needsPlayTimeSelection.value) {
+        void warnPlayTimeOnDrop()
+        return
+      }
       insertSongToScheduleAt(event, dropIndex)
     }
   } catch (err) {
@@ -5062,7 +5081,10 @@ const dropReorder = async (event, dropIndex) => {
 }
 
 // 同步歌曲列表中对应歌曲的已排期标记（排期与歌曲列表中的歌曲是不同引用）
-const setSongScheduledFlag = (songId, scheduled) => {
+const updateSongScheduledFlag = (songId, scheduled) => {
+  if (isTemporarySchedule.value) return
+  if (scheduled) scheduledSongIds.value.add(songId)
+  else scheduledSongIds.value.delete(songId)
   const songInList = songs.value.find((s) => s.id === songId)
   if (songInList) songInList.scheduled = scheduled
 }
@@ -5070,6 +5092,7 @@ const setSongScheduledFlag = (songId, scheduled) => {
 // 当前视图是否允许放入指定了期望时段的歌曲：
 // 指定时段的歌曲只能加入对应时段。
 const getPlayTimeConflict = (song) => {
+  if (isTemporarySchedule.value) return null
   const preferredPlayTimeId = song?.preferredPlayTimeId || null
   if (!preferredPlayTimeId) return null
   const currentPlayTimeId = selectedPlayTime.value ? Number(selectedPlayTime.value) : null
@@ -5081,23 +5104,23 @@ const getPlayTimeConflict = (song) => {
   }
 }
 
-// 手工加入排期前校验期望时段约束，返回 true 表示允许加入
-const canAddToSchedule = (song) => {
+// 跨时段操作在确认后提交，并核对排期视图是否仍是发起确认时的视图。
+const confirmSchedulePlacement = (song, apply) => {
   const conflict = getPlayTimeConflict(song)
-  if (!conflict) return true
-  if (window.$showNotification) {
-    const name = conflict.preferredPlayTimeName || `时段#${conflict.preferredPlayTimeId}`
-    window.$showNotification(
-      callLocale(
-        'messages.playTimeConstraintViolation',
-        `《${song?.title || '该歌曲'}》指定了播出时段「${name}」，只能排到该时段`,
-        song?.title || '',
-        name
-      ),
-      'warning'
-    )
+  if (!conflict) return apply()
+  const playDate = selectedDate.value
+  const semester = selectedSemester.value
+  const text = locale.value.confirmations
+  const target = conflict.currentPlayTimeId ? getPlayTimeName(conflict.currentPlayTimeId) : locale.value.allPlayTimes
+  confirmDialogTitle.value = text.placementOverrideTitle
+  confirmDialogMessage.value = text.placementOverride(conflict.preferredPlayTimeName, target)
+  confirmDialogType.value = 'warning'
+  confirmDialogConfirmText.value = text.placementOverrideConfirm
+  confirmAction.value = () => {
+    const currentSlot = selectedPlayTime.value ? Number(selectedPlayTime.value) : null
+    if (selectedDate.value === playDate && selectedSemester.value === semester && currentSlot === conflict.currentPlayTimeId) apply()
   }
-  return false
+  showConfirmDialog.value = true
 }
 
 // 从拖拽数据中查找歌曲（优先查 songs/replayRequests，再回退到 pool）
@@ -5144,87 +5167,46 @@ const findSongFromDragData = (dragData) => {
 // 从拖拽数据中提取歌曲并添加到排期列表末尾（共享逻辑）
 const addSongToScheduleFromDrag = (event) => {
   const { song, songId } = findSongFromDragData(JSON.parse(event.dataTransfer.getData('text/plain')) || {})
-  if (!song) return
-
-  const existingIndex = localScheduledSongs.value.findIndex((s) => s.song.id === songId)
-  if (existingIndex !== -1) return
-
-  if (!canAddToSchedule(song)) return
-
-  const insertIndex = localScheduledSongs.value.length
-
-  const newSchedule = {
-    id: Date.now(),
-    replayRequestId: song.replayRequestId || null,
-    song: song,
-    playDate: selectedDate.value,
-    sequence: insertIndex + 1,
-    isNew: true,
-    isLocalOnly: true
-  }
-
-  scheduledSongIds.value.add(songId)
-  setSongScheduledFlag(songId, true)
-  localScheduledSongs.value.push(newSchedule)
-  hasChanges.value = true
+  placeSongInSchedule(song, songId)
 }
 
 // 从拖拽数据中提取歌曲并插入到指定位置（共享逻辑）
 const insertSongToScheduleAt = (event, dropIndex) => {
   const dragData = JSON.parse(event.dataTransfer.getData('text/plain'))
   const { song, songId } = findSongFromDragData(dragData)
-  if (!song) return
-
-  const existingIndex = localScheduledSongs.value.findIndex((s) => s.song.id === songId)
-  if (existingIndex !== -1) return
-
-  if (!canAddToSchedule(song)) return
-
-  const newSchedule = {
-    id: Date.now(),
-    replayRequestId: song.replayRequestId || null,
-    song: song,
-    playDate: selectedDate.value,
-    sequence: dropIndex + 1,
-    isNew: true
-  }
-
-  scheduledSongIds.value.add(songId)
-  setSongScheduledFlag(songId, true)
-
-  const newOrder = [...localScheduledSongs.value]
-  newOrder.splice(dropIndex, 0, newSchedule)
-  newOrder.forEach((item, index) => {
-    item.sequence = index + 1
-  })
-
-  localScheduledSongs.value = newOrder
-  hasChanges.value = true
+  placeSongInSchedule(song, songId, { dropIndex })
 }
 
 // 添加歌曲到排期（点击方式）
-const addSongToSchedule = (song) => {
-  if (!can('schedule:write')) return
-  const existingIndex = localScheduledSongs.value.findIndex((s) => s.song.id === song.id)
-  if (existingIndex !== -1) return
-  if (!canAddToSchedule(song)) return
+const addSongToSchedule = (song) => placeSongInSchedule(song, song.id, { vibration: 50 })
 
-  const newSchedule = {
-    id: Date.now(),
-    replayRequestId: song.replayRequestId || null,
-    song: song,
-    playDate: selectedDate.value,
-    sequence: localScheduledSongs.value.length + 1,
-    isNew: true,
-    isLocalOnly: true
-  }
-
-  scheduledSongIds.value.add(song.id)
-  setSongScheduledFlag(song.id, true)
-  localScheduledSongs.value.push(newSchedule)
-  hasChanges.value = true
-
-  if (navigator.vibrate) navigator.vibrate(50)
+const placeSongInSchedule = (song, songId, { dropIndex, isLocalOnly = dropIndex === undefined, vibration } = {}) => {
+  const canPlace = () => !needsPlayTimeSelection.value && can('schedule:write') &&
+    !localScheduledSongs.value.some(item => item.song.id === songId)
+  if (!song || showConfirmDialog.value || !canPlace()) return
+  confirmSchedulePlacement(song, () => {
+    if (!canPlace()) return
+    const schedule = {
+      id: Date.now(),
+      replayRequestId: song.replayRequestId || null,
+      song,
+      playDate: selectedDate.value,
+      sequence: localScheduledSongs.value.length + 1,
+      isNew: true
+    }
+    if (isLocalOnly) schedule.isLocalOnly = true
+    if (dropIndex === undefined) {
+      localScheduledSongs.value.push(schedule)
+    } else {
+      const newOrder = [...localScheduledSongs.value]
+      newOrder.splice(dropIndex, 0, schedule)
+      newOrder.forEach((item, index) => { item.sequence = index + 1 })
+      localScheduledSongs.value = newOrder
+    }
+    updateSongScheduledFlag(songId, true)
+    hasChanges.value = true
+    if (vibration && navigator.vibrate) navigator.vibrate(vibration)
+  })
 }
 
 // 从排期移除歌曲（点击方式）
@@ -5236,8 +5218,7 @@ const removeSongFromSchedule = (schedule) => {
     const removed = localScheduledSongs.value.splice(index, 1)[0]
 
     if (removed.song) {
-      scheduledSongIds.value.delete(removed.song.id)
-      setSongScheduledFlag(removed.song.id, false)
+    updateSongScheduledFlag(removed.song.id, false)
     }
 
     // 重新排序
@@ -5269,9 +5250,8 @@ const handleReturnToDraggable = async (event) => {
 
         // 如果是本地新增的，直接移除；如果是已存在的，需要记录删除操作（这里简化为本地移除，保存时处理）
         if (removed.song) {
-          scheduledSongIds.value.delete(removed.song.id)
           // 同步清除歌曲列表中的已排期标记，否则已发布歌曲移出后会从待排列表中消失
-          setSongScheduledFlag(removed.song.id, false)
+          updateSongScheduledFlag(removed.song.id, false)
         }
 
         // 重新排序
@@ -5291,6 +5271,7 @@ const handleReturnToDraggable = async (event) => {
 
 // 标记全部已播放
 const markAllAsPlayed = async () => {
+  if (isTemporarySchedule.value) return
   if (!can('songs:write')) return
   if (localScheduledSongs.value.length === 0) return
 
@@ -5341,7 +5322,7 @@ const clearScheduleList = () => {
 
   confirmAction.value = () => {
     localScheduledSongs.value.forEach((schedule) => {
-      if (schedule.song) {
+      if (!isTemporarySchedule.value && schedule.song) {
         scheduledSongIds.value.delete(schedule.song.id)
       }
     })
@@ -5366,7 +5347,7 @@ const saveSequence = async () => {
 }
 
 const openMoveDateDialog = () => {
-  if (!can('schedule:write')) return
+  if (isTemporarySchedule.value || !can('schedule:write')) return
   if (hasChanges.value) {
     if (window.$showNotification) {
       window.$showNotification(locale.value.messages.saveBeforeMove, 'warning')
@@ -5381,7 +5362,7 @@ const openMoveDateDialog = () => {
 }
 
 const openCopyDateDialog = () => {
-  if (!can('schedule:write')) return
+  if (isTemporarySchedule.value || !can('schedule:write')) return
   if (hasChanges.value) {
     if (window.$showNotification) {
       window.$showNotification(locale.value.messages.saveBeforeCopy, 'warning')
@@ -5885,32 +5866,60 @@ const refreshDrafts = async () => {
   updateLocalScheduledSongs() // 更新播放顺序列表
 }
 
-// 当前日期下仍绑定具体播出时段的排期数量（已发布 + 草稿）
-const getUnspecifiedPlayTimeWarningCount = () => {
-  if (!playTimeEnabled.value || selectedPlayTime.value) return 0
+const saveDraft = async () => {
+  if (needsPlayTimeSelection.value || !can('schedule:write') || loading.value || checkingDrafts.value) return
+  const playDate = selectedDate.value
+  const selectedSlot = selectedPlayTime.value
+  const enabled = playTimeEnabled.value
+  const playTimeId = selectedSlot ? Number(selectedSlot) : null
+  const isCurrentScope = () =>
+    selectedDate.value === playDate && selectedPlayTime.value === selectedSlot && playTimeEnabled.value === enabled
 
-  const targetDate = selectedDate.value
-  const dateSchedules = [...publicSchedules.value, ...drafts.value].filter((schedule) => {
-    if (!schedule?.playDate) return false
-    return getScheduleDateValue(schedule.playDate) === targetDate
-  })
-
-  return countSchedulesWithPlayTime(dateSchedules)
+  checkingDrafts.value = true
+  try {
+    const response = await $fetch('/api/admin/schedule/full', {
+      query: { date: playDate, includeDrafts: 'only', ...(playTimeId ? { playTimeId } : {}) },
+      ...auth.getAuthConfig()
+    })
+    if (!isCurrentScope()) return
+    const existing = response.data.schedules
+    const confirmedDrafts = existing.map(({ id, updatedAt }) => ({ id, updatedAt }))
+    const persist = () => {
+      if (isCurrentScope()) return saveDraftConfirmed(playDate, playTimeId, confirmedDrafts)
+    }
+    if (existing.length === 0) {
+      await persist()
+      return
+    }
+    const slots = [...new Set(existing.map((draft) => draft.playTime?.name || locale.value.unspecifiedPlayTime))]
+    const text = locale.value.confirmations
+    confirmDialogTitle.value = text.draftOverwriteTitle
+    confirmDialogMessage.value = text.draftOverwriteMessage(playDate, slots)
+    confirmDialogType.value = 'warning'
+    confirmDialogConfirmText.value = text.draftOverwriteConfirm
+    confirmAction.value = persist
+    showConfirmDialog.value = true
+  } catch (error) {
+    window.$showNotification?.(localizeServerError(error), 'error')
+  } finally {
+    checkingDrafts.value = false
+  }
 }
 
-// 保存草稿（有丢失播出时段风险时需要二次确认）
-// songs 数组顺序即播放顺序，服务端在同一事务内完成旧排期删除与草稿写入
-const saveDraftConfirmed = async () => {
+// songs 数组顺序即播放顺序，服务端在同一事务内完成旧草稿覆盖与写入。
+const saveDraftConfirmed = async (savedDate, playTimeId, confirmedDrafts) => {
+  if (!can('schedule:write') || loading.value) return
   loading.value = true
-  const savedDate = selectedDate.value
-  const savedPlayTime = selectedPlayTime.value ? Number(selectedPlayTime.value) : 'all'
+  const allowPlacementOverride = localScheduledSongs.value.some(item => Boolean(getPlayTimeConflict(item.song)))
 
   try {
     await $fetch('/api/admin/schedule/bulk-draft', {
       method: 'POST',
       body: {
         playDate: savedDate,
-        playTimeId: savedPlayTime === 'all' ? null : savedPlayTime,
+        playTimeId,
+        confirmedDrafts,
+        allowPlacementOverride,
         songs: localScheduledSongs.value.map((item) => ({
           songId: item.song.id,
           replayRequestId: item.replayRequestId || item.song?.replayRequestId || null
@@ -5919,7 +5928,7 @@ const saveDraftConfirmed = async () => {
       ...auth.getAuthConfig()
     })
 
-    notifySchedulePlaylistChanged({ dates: [savedDate], playTimeId: savedPlayTime })
+    notifySchedulePlaylistChanged({ dates: [savedDate], playTimeId: playTimeId ?? 'all' })
     hasChanges.value = false
     await loadData() // 重新加载数据
 
@@ -5943,44 +5952,34 @@ const saveDraftConfirmed = async () => {
   }
 }
 
-// 保存草稿入口：未选播出时段且当天已有带时段排期时先弹危险确认
-const saveDraft = async () => {
-  if (!can('schedule:write')) return
-  const warningCount = getUnspecifiedPlayTimeWarningCount()
-  if (localScheduledSongs.value.length > 0 && warningCount > 0) {
-    confirmDialogTitle.value = locale.value.confirmations.unspecifiedPlayTimeTitle
-    confirmDialogMessage.value = locale.value.confirmations.unspecifiedPlayTimeDraftWarning(warningCount)
-    confirmDialogType.value = 'danger'
-    confirmDialogConfirmText.value = locale.value.confirmations.unspecifiedPlayTimeDraftConfirm
-    confirmAction.value = async () => {
-      await saveDraftConfirmed()
-    }
-    showConfirmDialog.value = true
-    return
-  }
+const readPublishContext = (query) => $fetch('/api/admin/schedule/publish-context', {
+  ...auth.getAuthConfig(),
+  query
+})
 
-  await saveDraftConfirmed()
+const appendBroadcastWarning = (context) => {
+  if (!context.slots.length) return
+  const text = locale.value.confirmations
+  const slots = context.slots.map(slot => `${slot.name} (${slot.startTime}–${slot.endTime})`).join('\n')
+  const account = context.account ? text.unattendedAccount(context.account) : text.unattendedAccountOffline
+  confirmDialogMessage.value += `\n\n${text.autoBroadcastWarning}\n${slots}\n${account}`
 }
 
 // 发布排期（需要确认）
 const publishSchedule = async () => {
-  if (!can('schedule:write')) return
+  if (!canPublish.value || !can('schedule:write') || loading.value) return
+  const playDate = selectedDate.value
+  const playTimeId = selectedPlayTime.value ? Number(selectedPlayTime.value) : undefined
+  const allowPlacementOverride = localScheduledSongs.value.some(item => Boolean(getPlayTimeConflict(item.song)))
+  const songsToPublish = localScheduledSongs.value.map((item, index) => ({
+    songId: item.song.id,
+    sequence: index + 1,
+    replayRequestId: item.replayRequestId || item.song?.replayRequestId || null
+  }))
+  loading.value = true
   try {
-    const warningCount = getUnspecifiedPlayTimeWarningCount()
-    if (localScheduledSongs.value.length > 0 && warningCount > 0) {
-      confirmDialogTitle.value = locale.value.confirmations.unspecifiedPlayTimeTitle
-      confirmDialogMessage.value = locale.value.confirmations.unspecifiedPlayTimePublishWarning(warningCount)
-      confirmDialogType.value = 'danger'
-      confirmDialogConfirmText.value = locale.value.confirmations.unspecifiedPlayTimePublishConfirm
-      confirmAction.value = async () => {
-        await publishScheduleConfirmed()
-      }
-      showConfirmDialog.value = true
-      return
-    }
-
-    // 如果列表为空，提示删除排期
-    if (localScheduledSongs.value.length === 0) {
+    const context = await readPublishContext({ playDate, playTimeId })
+    if (songsToPublish.length === 0) {
       confirmDialogTitle.value = locale.value.confirmations.deleteScheduleTitle
       confirmDialogMessage.value = locale.value.confirmations.deleteScheduleMessage
       confirmDialogType.value = 'danger'
@@ -5992,41 +5991,31 @@ const publishSchedule = async () => {
       confirmDialogConfirmText.value = locale.value.publishSchedule
     }
 
-    confirmAction.value = async () => {
-      await publishScheduleConfirmed()
-    }
+    confirmDialogMessage.value += `\n${locale.value.confirmations.publishScope(playDate, playTimeId ? getPlayTimeName(playTimeId) : locale.value.allPlayTimes)}`
+    appendBroadcastWarning(context)
+    confirmAction.value = () => publishScheduleConfirmed({
+      playDate, playTimeId: playTimeId ?? null, allowPlacementOverride, songs: songsToPublish,
+      broadcastConfirmation: context.confirmation
+    })
     showConfirmDialog.value = true
   } catch (error) {
-    console.error('发布排期失败:', error)
+    window.$showNotification?.(localizeServerError(error), 'error')
+  } finally {
+    loading.value = false
   }
 }
 
 // 确认发布排期
-const publishScheduleConfirmed = async () => {
+const publishScheduleConfirmed = async (body) => {
   loading.value = true
-  const savedDate = selectedDate.value
-  const savedPlayTime = selectedPlayTime.value ? Number(selectedPlayTime.value) : 'all'
-
   try {
-    // 构建发布数据，携带拖拽时显式选择的重播申请绑定
-    const songsToPublish = localScheduledSongs.value.map((item, index) => ({
-      songId: item.song.id,
-      sequence: index + 1,
-      replayRequestId: item.replayRequestId || item.song?.replayRequestId || null
-    }))
-
-    // 调用批量发布API
     await $fetch('/api/admin/schedule/bulk-publish', {
       method: 'POST',
-      body: {
-        playDate: savedDate,
-        playTimeId: savedPlayTime === 'all' ? null : savedPlayTime,
-        songs: songsToPublish
-      },
+      body,
       ...auth.getAuthConfig()
     })
 
-    notifySchedulePlaylistChanged({ dates: [savedDate], playTimeId: savedPlayTime })
+    notifySchedulePlaylistChanged({ dates: [body.playDate], playTimeId: body.playTimeId ?? 'all' })
     hasChanges.value = false
     await loadData() // 重新加载数据
 
@@ -6034,7 +6023,7 @@ const publishScheduleConfirmed = async () => {
     updateLocalScheduledSongs()
 
     if (window.$showNotification) {
-      if (songsToPublish.length === 0) {
+      if (body.songs.length === 0) {
         window.$showNotification(locale.value.messages.scheduleDeleted, 'success')
       } else {
         window.$showNotification(locale.value.messages.schedulePublished, 'success')
@@ -6052,8 +6041,10 @@ const publishScheduleConfirmed = async () => {
 
 // 发布单个草稿（需要确认）
 const publishSingleDraft = async (draft) => {
-  if (!can('schedule:write')) return
+  if (isTemporarySchedule.value || !can('schedule:write') || loading.value) return
+  loading.value = true
   try {
+    const context = await readPublishContext({ scheduleId: draft.id })
     confirmDialogTitle.value = locale.value.confirmations.publishDraftTitle
     confirmDialogMessage.value = callLocale(
       'confirmations.publishDraftMessage',
@@ -6062,23 +6053,26 @@ const publishSingleDraft = async (draft) => {
     )
     confirmDialogType.value = 'warning'
     confirmDialogConfirmText.value = locale.value.publish
+    appendBroadcastWarning(context)
     confirmAction.value = async () => {
-      await publishSingleDraftConfirmed(draft)
+      await publishSingleDraftConfirmed(draft, context.confirmation)
     }
     showConfirmDialog.value = true
   } catch (error) {
-    console.error('发布单个草稿失败:', error)
+    window.$showNotification?.(localizeServerError(error), 'error')
+  } finally {
+    loading.value = false
   }
 }
 
 // 确认发布单个草稿
-const publishSingleDraftConfirmed = async (draft) => {
+const publishSingleDraftConfirmed = async (draft, broadcastConfirmation) => {
   loading.value = true
 
   try {
     await $fetch('/api/admin/schedule/publish', {
       method: 'POST',
-      body: { scheduleId: draft.id },
+      body: { scheduleId: draft.id, broadcastConfirmation },
       ...auth.getAuthConfig()
     })
 
@@ -6300,10 +6294,6 @@ const handleTouchEnd = (event) => {
       if (touchDragData.value.type === 'song' && (sequenceList || scheduledSong)) {
         // 从左侧拖拽到右侧
         handleTouchDropToSequence(scheduledSong)
-        // 成功拖拽震动反馈
-        if (navigator.vibrate) {
-          navigator.vibrate([30, 50, 30])
-        }
       } else if (touchDragData.value.type === 'schedule' && scheduledSong) {
         // 在右侧重新排序
         handleTouchReorder(scheduledSong)
@@ -6326,43 +6316,19 @@ const handleTouchEnd = (event) => {
   cleanupTouchDrag()
 }
 
-const handleTouchDropToSequence = async (targetElement) => {
+const handleTouchDropToSequence = (targetElement) => {
+  if (needsPlayTimeSelection.value) {
+    void warnPlayTimeOnDrop()
+    return
+  }
   const song = touchDragData.value.item
-  if (!canAddToSchedule(song)) return
-  const existingIndex = localScheduledSongs.value.findIndex((s) => s.song.id === song.id)
-  if (existingIndex !== -1) return
-
-  let insertIndex = localScheduledSongs.value.length
-
-  if (targetElement) {
-    const scheduleId = parseInt(targetElement.dataset.scheduleId)
-    const targetIndex = localScheduledSongs.value.findIndex((s) => s.id === scheduleId)
-    if (targetIndex !== -1) {
-      insertIndex = targetIndex
-    }
-  }
-
-  // 直接添加到本地列表，不发送请求
-  const newSchedule = {
-    id: Date.now(),
-    replayRequestId: song.replayRequestId || null,
-    song: song,
-    playDate: selectedDate.value,
-    sequence: insertIndex + 1,
-    isNew: true,
-    isLocalOnly: true
-  }
-
-  scheduledSongIds.value.add(song.id)
-  setSongScheduledFlag(song.id, true)
-  localScheduledSongs.value.splice(insertIndex, 0, newSchedule)
-
-  // 更新序列号
-  localScheduledSongs.value.forEach((item, idx) => {
-    item.sequence = idx + 1
+  const scheduleId = Number(targetElement?.dataset.scheduleId)
+  const index = localScheduledSongs.value.findIndex(item => item.id === scheduleId)
+  placeSongInSchedule(song, song?.id, {
+    dropIndex: index === -1 ? undefined : index,
+    isLocalOnly: true,
+    vibration: [30, 50, 30]
   })
-
-  hasChanges.value = true
 }
 
 const handleTouchReorder = async (targetElement) => {
@@ -6393,8 +6359,7 @@ const handleTouchReturnToDraggable = async () => {
     const removed = localScheduledSongs.value.splice(index, 1)[0]
 
     if (removed.song) {
-      scheduledSongIds.value.delete(removed.song.id)
-      setSongScheduledFlag(removed.song.id, false)
+      updateSongScheduledFlag(removed.song.id, false)
     }
 
     // 重新排序
@@ -6408,6 +6373,25 @@ const handleTouchReturnToDraggable = async () => {
 </script>
 
 <style scoped>
+.slot-selection-warning {
+  border-color: var(--color-error);
+  animation: slot-selection-shake 350ms ease-in-out;
+}
+
+.slot-selection-warning :deep(span.font-black),
+.slot-selection-warning :deep(span.text-text-secondary) {
+  color: var(--color-error);
+}
+
+@keyframes slot-selection-shake {
+  25%, 75% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-selection-warning { animation: none; }
+}
+
 /* 隐藏滚动条但保留功能 */
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
