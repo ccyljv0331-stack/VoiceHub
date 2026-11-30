@@ -123,17 +123,22 @@
     font-weight: 600 !important;
     color: #000 !important;
     margin-bottom: 2px !important;
+    white-space: nowrap !important;
   }
 
+  /* 歌名文本块承载裁剪，flex 容器上的 text-overflow 不生效 */
   .schedule-item-print .title-text {
     min-width: 0 !important;
-    overflow-wrap: anywhere !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
   }
 
   .schedule-item-print .song-artist {
     font-size: 14px !important;
     color: #333 !important;
-    overflow-wrap: anywhere !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
   }
 
   /* 附加信息 */
@@ -144,6 +149,8 @@
     align-items: center !important;
     font-size: 12px !important;
     color: #666 !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
     margin-left: 8px !important;
   }
 

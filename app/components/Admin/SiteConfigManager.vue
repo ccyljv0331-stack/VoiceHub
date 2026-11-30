@@ -54,16 +54,6 @@
               :class="inputClass"
             />
           </div>
-          <div v-if="canManageOrganizationLabels" class="space-y-2">
-            <p :class="labelClass">{{ locale.organizationLabel }}</p>
-            <label for="organization-label-zh" :class="labelClass">{{ locale.organizationLabelZh }}</label>
-            <input id="organization-label-zh" v-model="formData.organizationLabelZh" type="text"
-              :class="inputClass" :maxlength="ORGANIZATION_LABEL_MAX_LENGTH" :placeholder="defaultOrganizationLabels.zh" />
-            <label for="organization-label-en" :class="labelClass">{{ locale.organizationLabelEn }}</label>
-            <input id="organization-label-en" v-model="formData.organizationLabelEn" type="text"
-              :class="inputClass" :maxlength="ORGANIZATION_LABEL_MAX_LENGTH" :placeholder="defaultOrganizationLabels.en" />
-            <p class="text-xs text-text-tertiary">{{ locale.organizationLabelHint }}</p>
-          </div>
           <div>
             <label :class="labelClass">{{ locale.icpNumber }}</label>
             <input
@@ -144,39 +134,13 @@
         </h3>
         <div class="space-y-4">
           <div>
+            <label :class="labelClass">{{ locale.siteLogoUrl }}</label>
             <input
-              v-if="!formData.siteLogoUrl.startsWith('data:image/')"
               v-model="formData.siteLogoUrl"
-              :aria-label="locale.siteLogoUrl"
               type="text"
               :placeholder="locale.siteLogoPlaceholder"
               :class="inputClass"
             />
-            <input ref="siteLogoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="uploadSiteLogo" />
-            <div class="mt-3 flex flex-wrap gap-2">
-              <button type="button" :class="logoButtonClass" @click="pickSiteLogo('both')">{{ locale.logoUploadBoth }}</button>
-              <button v-if="formData.siteLogoUrl.startsWith('data:image/')" type="button" :class="logoButtonClass" @click="recropSiteLogo">
-                {{ locale.logoCropExisting }}
-              </button>
-            </div>
-            <p class="mt-2 text-xs text-text-tertiary">{{ locale.logoVariantsHelp }}</p>
-            <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <div v-for="variant in logoVariants" :key="variant.key" class="min-w-0 space-y-2 rounded-xl border border-border-secondary bg-bg-tertiary p-3">
-                <p :class="labelClass">{{ locale[variant.key] }}</p>
-                <div class="flex h-16 items-center justify-center rounded-lg border border-border-secondary px-2" :class="variant.key === 'logoDark' ? 'bg-[#203e9f]' : 'bg-[#f8fafc]'">
-                  <img v-if="formData[variant.field] && formData[variant.field] !== '/favicon.ico'" :src="formData[variant.field]"
-                    :alt="locale[variant.key]" class="max-h-12 max-w-full object-contain" />
-                  <span v-else class="text-xs" :class="variant.key === 'logoDark' ? 'text-white' : 'text-[#475569]'">{{ locale.logoNotConfigured }}</span>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" :class="logoButtonClass" :aria-label="`${locale.logoUploadVariant} · ${locale[variant.key]}`" @click="pickSiteLogo(variant.key)">{{ locale.logoUploadVariant }}</button>
-                  <button v-if="formData[variant.field] && formData[variant.field] !== '/favicon.ico'" type="button" :class="logoButtonClass" @click="formData[variant.field] = ''">
-                    {{ locale.logoRemoveVariant }}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <SiteLogoCropDialog v-if="logoCrop" :source="logoCrop.source" :mode="logoCrop.mode" @apply="applySiteLogo" @close="logoCrop = null" />
           </div>
           <div>
             <label :class="labelClass">{{ locale.schoolLogoHome }}</label>
@@ -340,7 +304,7 @@
             </div>
 
             <div
-              v-if="formData.enableSubmissionRemarks"
+              v-if="formData.enableSubmissionRemarks && canManageSensitiveSettings"
               class="ml-4 mr-2 mb-2 pl-4 border-l border-border-secondary space-y-2 transition-opacity"
             >
               <div
@@ -353,7 +317,7 @@
                 <input
                   v-model="formData.submissionNoteRequiresApproval"
                   type="checkbox"
-                  :disabled="!can('system-settings:write')"
+                  :disabled="!formData.enableSubmissionRemarks"
                   class="w-5 h-5 rounded border-border-secondary bg-bg-secondary cursor-pointer disabled:cursor-not-allowed"
                 />
               </div>
@@ -636,16 +600,6 @@
           <Shield :size="16" class="text-error" /> {{ locale.securityPrivacy }}
         </h3>
         <div class="space-y-4">
-          <label class="flex items-center justify-between gap-4 p-3 rounded-xl border border-border-secondary bg-bg-primary-50">
-            <span>
-              <span class="block text-xs font-bold text-text-primary">{{ locale.broadcastEnhancedSafety }}</span>
-              <span class="block text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{{ locale.broadcastEnhancedSafetyDesc }}</span>
-            </span>
-            <input type="checkbox" role="switch" :checked="formData.broadcastEnhancedSafety"
-              :disabled="!configLoaded || !can('system-settings:write')"
-              class="w-5 h-5 shrink-0 rounded border-border-secondary bg-bg-secondary cursor-pointer"
-              @click.prevent="broadcastSafetyChoice = !formData.broadcastEnhancedSafety" />
-          </label>
           <div class="rounded-xl border border-border-secondary bg-bg-primary-50">
             <div class="flex items-center justify-between p-3">
               <div class="pr-4">
@@ -1135,10 +1089,6 @@
       <!-- OAuth 第三方登录配置 -->
       <OAuthConfigManager v-if="canManageSensitiveSettings" v-model="formData" class="lg:col-span-2" />
     </fieldset>
-    <ConfirmDialog :show="broadcastSafetyChoice !== null"
-      :title="broadcastSafetyChoice ? locale.broadcastEnhancedSafetyEnable : locale.broadcastEnhancedSafetyDisable"
-      :message="broadcastSafetyChoice ? locale.broadcastEnhancedSafetyEnableWarning : locale.broadcastEnhancedSafetyDisableWarning"
-      type="warning" @close="broadcastSafetyChoice = null" @confirm="confirmBroadcastSafety" />
   </div>
 </template>
 
@@ -1164,7 +1114,6 @@ import {
 } from '@lucide/vue'
 import AppSpinner from '~/components/UI/Common/AppSpinner.vue'
 import CustomSelect from '~/components/UI/Common/CustomSelect.vue'
-import ConfirmDialog from '~/components/UI/ConfirmDialog.vue'
 import AppDatePicker from '~/components/UI/Common/AppDatePicker.vue'
 import EsaCaptchaWidget from '~/components/Auth/EsaCaptchaWidget.vue'
 import { useToast } from '~/composables/useToast'
@@ -1182,23 +1131,17 @@ import {
   resolveEsaCaptchaSceneId
 } from '~/utils/esaCaptcha'
 import { usePermissions } from '~/composables/usePermissions'
-import { PRIV_ORGANIZATION_LABEL } from '~/utils/admin-permissions'
-import { ORGANIZATION_LABEL_FIELDS, ORGANIZATION_LABEL_MAX_LENGTH, organizationLabels } from '~/utils/organization-labels'
 import { THEMES } from '~/composables/useTheme'
 import { stripSuperAdminOnlySettingFields } from '~/utils/settingsPermissions'
 import { CUSTOM_CSS_MAX_LENGTH, trimCustomCss } from '~/utils/custom-css-policy'
 import OAuthConfigManager from './OAuthConfigManager.vue'
-import SiteLogoCropDialog from './SiteLogoCropDialog.vue'
 
 const { showToast: showNotification } = useToast()
 const { refreshSiteConfig, captchaEnabled, captchaProvider, esaCaptchaScenes } = useSiteConfig()
 const { siteConfig: locale, theme: themeLocale } = useLocale()
 const { can } = usePermissions()
 const canManageSensitiveSettings = computed(() => can('system-settings:secrets'))
-const canManageOrganizationLabels = computed(() => can(PRIV_ORGANIZATION_LABEL))
-const defaultOrganizationLabels = organizationLabels()
 const configLoaded = ref(false)
-const broadcastSafetyChoice = ref(null)
 const { localize: localizeServerError } = useServerErrors()
 const themeOptions = computed(() => THEMES.map((value) => ({ value, label: themeLocale.value?.[value] || value })))
 
@@ -1475,60 +1418,9 @@ watch([esaTestSceneId, esaTestReady], () => {
   esaTestFailedThisAttempt = false
 })
 
-const siteLogoInput = ref(null)
-const logoCrop = ref(null)
-const logoVariants = [
-  { key: 'logoWide', field: 'siteLogoUrl' },
-  { key: 'logoSquare', field: 'siteLogoSquareUrl' },
-  { key: 'logoDark', field: 'siteLogoDarkUrl' }
-]
-const logoButtonClass = 'rounded-lg border border-border-secondary bg-bg-secondary px-3 py-2 text-xs font-bold text-text-primary hover:border-border-tertiary'
-let logoUploadMode = 'both'
-let logoReadId = 0
-
-function pickSiteLogo(mode) {
-  logoUploadMode = mode
-  siteLogoInput.value?.click()
-}
-
-function recropSiteLogo() {
-  logoReadId++
-  logoCrop.value = { source: formData.value.siteLogoUrl, mode: 'both' }
-}
-
-function uploadSiteLogo(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-  event.target.value = ''
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 256 * 1024) {
-    showNotification(locale.value.siteLogoUploadInvalid, 'error')
-    return
-  }
-  const mode = logoUploadMode
-  const readId = ++logoReadId
-  const reader = new FileReader()
-  reader.onload = () => {
-    if (readId === logoReadId && typeof reader.result === 'string') logoCrop.value = { source: reader.result, mode }
-  }
-  reader.onerror = () => showNotification(locale.value.siteLogoUploadInvalid, 'error')
-  reader.readAsDataURL(file)
-}
-
-function applySiteLogo(variants) {
-  for (const { key, field } of logoVariants) {
-    if (variants[key]) formData.value[field] = variants[key]
-  }
-  logoCrop.value = null
-}
-
 const formData = ref({
-  broadcastEnhancedSafety: true,
   siteTitle: '',
-  organizationLabelZh: '',
-  organizationLabelEn: '',
   siteLogoUrl: '',
-  siteLogoSquareUrl: '',
-  siteLogoDarkUrl: '',
   schoolLogoHomeDarkUrl: '',
   schoolLogoHomeLightUrl: '',
   schoolLogoPrintUrl: '',
@@ -1620,13 +1512,6 @@ const formData = ref({
   enabledThemes: [...THEMES]
 })
 
-function confirmBroadcastSafety() {
-  if (broadcastSafetyChoice.value !== null && canManageSensitiveSettings.value && can('system-settings:write')) {
-    formData.value.broadcastEnhancedSafety = broadcastSafetyChoice.value
-  }
-  broadcastSafetyChoice.value = null
-}
-
 const originalData = ref({})
 
 // 当前限额类型和值的快捷访问
@@ -1705,12 +1590,7 @@ const loadConfig = async () => {
     const schoolLogoHome = splitThemeLogoUrl(data.schoolLogoHomeUrl)
     formData.value = {
       siteTitle: data.siteTitle || '',
-      organizationLabelZh: data.organizationLabelZh || '',
-      organizationLabelEn: data.organizationLabelEn || '',
       siteLogoUrl: data.siteLogoUrl || '',
-      siteLogoSquareUrl: data.siteLogoSquareUrl || '',
-      siteLogoDarkUrl: data.siteLogoDarkUrl || '',
-      broadcastEnhancedSafety: data.broadcastEnhancedSafety !== false,
       schoolLogoHomeDarkUrl: schoolLogoHome.dark,
       schoolLogoHomeLightUrl: schoolLogoHome.light,
       schoolLogoPrintUrl: data.schoolLogoPrintUrl || '',
@@ -1875,18 +1755,6 @@ const saveConfig = async () => {
     const requestPayload = canManageSensitiveSettings.value
       ? { ...configToSave }
       : stripSuperAdminOnlySettingFields(configToSave)
-    for (const { field } of logoVariants) {
-      if (configToSave[field] === originalData.value?.[field]) delete requestPayload[field]
-    }
-    for (const field of ORGANIZATION_LABEL_FIELDS) {
-      if (!canManageOrganizationLabels.value || configToSave[field] === originalData.value?.[field]) delete requestPayload[field]
-    }
-    if (configToSave.submissionNoteRequiresApproval === originalData.value?.submissionNoteRequiresApproval) {
-      delete requestPayload.submissionNoteRequiresApproval
-    }
-    if (configToSave.broadcastEnhancedSafety === originalData.value?.broadcastEnhancedSafety) {
-      delete requestPayload.broadcastEnhancedSafety
-    }
     delete requestPayload.schoolLogoHomeDarkUrl
     delete requestPayload.schoolLogoHomeLightUrl
     // 关闭开关时不提交该键：库里遗留的超限值不应让整表单被接口拒绝
@@ -1923,10 +1791,6 @@ const saveConfig = async () => {
     formData.value = {
       ...formData.value,
       siteTitle: configToSave.siteTitle,
-      organizationLabelZh: savedSettings?.organizationLabelZh ?? formData.value.organizationLabelZh,
-      organizationLabelEn: savedSettings?.organizationLabelEn ?? formData.value.organizationLabelEn,
-      submissionNoteRequiresApproval: savedSettings?.submissionNoteRequiresApproval ?? formData.value.submissionNoteRequiresApproval,
-      broadcastEnhancedSafety: savedSettings?.broadcastEnhancedSafety ?? formData.value.broadcastEnhancedSafety,
       siteLogoUrl: configToSave.siteLogoUrl,
       ...(formData.value.customCssEnabled ? { customCss: customCssDraft } : {}),
       legalConsentUpdatedDate:

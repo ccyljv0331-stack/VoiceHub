@@ -2,7 +2,6 @@ import { computed, ref, readonly } from 'vue'
 import { getAggregateOAuthLoginTypesOrDefault, getProviderDisplayName } from '~/utils/oauth'
 import { parseEsaCaptchaScenes } from '~/utils/esaCaptcha'
 import { applyThemeConfig, useTheme } from '~/composables/useTheme'
-import { useOrganizationLabelConfig } from '~/utils/locale'
 
 const THEME_LOGO_SEPARATOR = '||'
 
@@ -43,8 +42,6 @@ const defaultSubmissionGuidelines = `1. 投稿时无需加入书名号
 const siteConfig = ref({
   siteTitle: '',
   siteLogoUrl: '',
-  siteLogoSquareUrl: '',
-  siteLogoDarkUrl: '',
   schoolLogoHomeUrl: '',
   schoolLogoPrintUrl: '',
   siteDescription: '',
@@ -98,7 +95,7 @@ const getImageDisplayUrl = (url) => {
 }
 
 // 供 SSR 预取灌入站点配置（主题应用受 applyThemeConfig 的 import.meta.server 守卫，须在客户端单独触发）
-const cacheSiteConfigData = (data) => {
+export const setSiteConfigData = (data) => {
   if (!data || typeof data !== 'object') return
   siteConfig.value = { ...siteConfig.value, ...data }
   isLoaded.value = true
@@ -106,15 +103,6 @@ const cacheSiteConfigData = (data) => {
 
 export const useSiteConfig = () => {
   const { isDark } = useTheme()
-  const organizationLabelConfig = useOrganizationLabelConfig()
-  const setSiteConfigData = (data) => {
-    if (!data || typeof data !== 'object') return
-    organizationLabelConfig.value = {
-      organizationLabelZh: data.organizationLabelZh || '',
-      organizationLabelEn: data.organizationLabelEn || ''
-    }
-    cacheSiteConfigData(data)
-  }
   // 获取站点配置
   const fetchSiteConfig = async () => {
     if (isLoading.value) return
@@ -128,7 +116,7 @@ export const useSiteConfig = () => {
       }
 
       const data = await response.json()
-      setSiteConfigData(data)
+      siteConfig.value = data
       try {
         applyThemeConfig(
           data.defaultTheme,
@@ -145,8 +133,6 @@ export const useSiteConfig = () => {
       siteConfig.value = {
         siteTitle: '校园广播站点歌系统',
         siteLogoUrl: '/favicon.ico',
-        siteLogoSquareUrl: '',
-        siteLogoDarkUrl: '',
         schoolLogoHomeUrl: '',
         schoolLogoPrintUrl: '',
         siteDescription: '校园广播站点歌系统 - 让你的声音被听见',
@@ -191,16 +177,7 @@ export const useSiteConfig = () => {
 
   // 计算属性
   const siteTitle = computed(() => siteConfig.value.siteTitle || '校园广播站点歌系统')
-  const siteLogoUrl = computed(() => {
-    const url = siteConfig.value.siteLogoUrl?.trim()
-    return url && url !== '/favicon.ico' ? url : ''
-  })
-  const siteLogoDisplayUrl = computed(() => getImageDisplayUrl(siteLogoUrl.value))
-  const siteLogoSquareDisplayUrl = computed(() => getImageDisplayUrl(siteConfig.value.siteLogoSquareUrl))
-  const siteLogoDarkDisplayUrl = computed(() => getImageDisplayUrl(siteConfig.value.siteLogoDarkUrl))
-  const themedSiteLogoDisplayUrl = computed(() =>
-    (isDark.value && siteLogoDarkDisplayUrl.value) || siteLogoDisplayUrl.value
-  )
+  const logoUrl = computed(() => siteConfig.value.siteLogoUrl || '/favicon.ico')
   const schoolLogoHomeUrl = computed(() => {
     const logos = splitThemeLogoUrl(siteConfig.value.schoolLogoHomeUrl)
     return (isDark.value ? logos.dark : logos.light) || logos.dark || logos.light || ''
@@ -327,11 +304,7 @@ export const useSiteConfig = () => {
     isLoaded: readonly(isLoaded),
     isLoading: readonly(isLoading),
     siteTitle,
-    siteLogoUrl,
-    siteLogoDisplayUrl,
-    siteLogoSquareDisplayUrl,
-    siteLogoDarkDisplayUrl,
-    themedSiteLogoDisplayUrl,
+    logoUrl,
     schoolLogoHomeUrl,
     schoolLogoPrintUrl,
     schoolLogoHomeDisplayUrl,
@@ -369,7 +342,6 @@ export const useSiteConfig = () => {
     oauth,
     oauthProviders,
     fetchSiteConfig,
-    setSiteConfigData,
     initSiteConfig,
     refreshSiteConfig
   }

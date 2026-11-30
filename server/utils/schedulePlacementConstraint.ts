@@ -1,26 +1,10 @@
 import { asc, inArray } from 'drizzle-orm'
 import { db } from '~/drizzle/db'
-import { songReplayRequests, songs, systemSettings } from '~/drizzle/schema'
+import { songReplayRequests, songs } from '~/drizzle/schema'
 import { createApiError } from '~~/server/utils/apiError'
 import { SERVER_ERROR_CODES } from '~~/server/config/constants'
 
 /** 校验歌曲期望时段与实际排期时段。期望日期仅作自动排期偏好。 */
-
-export async function isSchedulePlayTimeEnabled(database: Pick<typeof db, 'select'> = db): Promise<boolean> {
-  const [settings] = await database.select({ enabled: systemSettings.enablePlayTimeSelection })
-    .from(systemSettings).limit(1)
-  return settings?.enabled === true
-}
-
-export async function assertSchedulePublishSlot(
-  playTimeId: number | null,
-  database: Pick<typeof db, 'select'> = db
-): Promise<void> {
-  if (playTimeId !== null && Number.isInteger(playTimeId) && playTimeId > 0) return
-  if (await isSchedulePlayTimeEnabled(database)) {
-    throw createApiError(400, SERVER_ERROR_CODES.SCHEDULE_PUBLISH_SLOT_REQUIRED, '请为待发布排期选择具体播出时段')
-  }
-}
 
 /** 归一化期望播出时段 ID；非正整数视为未指定 */
 function normalizePreferredPlayTimeId(value: unknown): number | null {
@@ -41,7 +25,6 @@ export interface SchedulePlacementCheckInput {
   /** 批次级目标播出时段 ID；null 表示「整批落在未指定时段」 */
   playTimeId: number | null
   items: SchedulePlacementItem[]
-  allowOverride?: boolean
 }
 
 export interface SchedulePlacementViolation {
@@ -146,7 +129,7 @@ export async function assertSchedulePlacement(
   database: Pick<typeof db, 'select'> = db
 ): Promise<void> {
   const violations = await checkSchedulePlacement(input, database)
-  if (violations.length === 0 || input.allowOverride === true) return
+  if (violations.length === 0) return
 
   const describe = (songId: number) => songTitleMap?.get(songId) || `歌曲#${songId}`
   const detail = violations

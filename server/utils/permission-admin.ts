@@ -22,7 +22,6 @@ import {
   findAddedPermissionsBeyondOperator,
   findGrantsBeyondOperator,
   findGrantChangesBeyondOperator,
-  findRecoverableSuperAdminTemplateCodes,
   findRoleTemplateChangesBeyondOperator,
   findProtectedCodeLoss,
   findProtectedLossAfterReplacements,
@@ -59,13 +58,17 @@ export type PermissionTransaction = Pick<
   'select' | 'update' | 'insert' | 'delete' | 'execute'
 >
 
+export async function lockPermissionChanges(tx: Pick<PermissionTransaction, 'execute'>) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(19830, 1)`)
+}
+
 // 所有权限与账号变更共用事务锁；锁内刷新操作者，防止等待期间撤权后继续写入。
 export async function withPermissionTransaction<T>(
   event: H3Event,
   callback: (tx: PermissionTransaction, templates: Record<string, unknown>) => Promise<T>
 ): Promise<T> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(19830, 1)`)
+    await lockPermissionChanges(tx)
     const templates = await getRolePermissionTemplatesCached(tx)
     const [operator] = await tx
       .select({
@@ -115,10 +118,9 @@ export async function loadPermissionHolderRows(
 export function assertRoleTemplateExpansionWithinOperator(
   before: Record<string, unknown> | null | undefined,
   after: Record<string, string[]>,
-  operatorPerms: readonly string[],
-  operator?: PermissionHolderRow
+  operatorPerms: readonly string[]
 ): void {
-  const violations = findRoleTemplateChangesBeyondOperator(before, after, operatorPerms, operator)
+  const violations = findRoleTemplateChangesBeyondOperator(before, after, operatorPerms)
   if (violations.length) {
     throw createApiError(
       403,
@@ -330,7 +332,7 @@ export async function recordSuperAdminRoleChange(
 }
 
 // 权限矩阵页数据：模板现状、内置默认、活跃用户持有者数与角色分布
-export async function buildPermissionMatrix(operatorId: number) {
+export async function buildPermissionMatrix() {
   const settings = await getSystemSettingsCached()
   const configured = settings?.rolePermissionTemplates ?? null
   const templates = await getRolePermissionTemplatesCached()
@@ -355,7 +357,6 @@ export async function buildPermissionMatrix(operatorId: number) {
     groups: groupPermissionCodes(),
     roles: getRoleTemplateKeys(templates),
     protectedCodes: [...PROTECTED_PRIV_CODES],
-    recoverableSuperAdminCodes: findRecoverableSuperAdminTemplateCodes(rows.find((row) => row.id === operatorId), templates),
     templates: Object.fromEntries(
       getRoleTemplateKeys(templates).map((role) => [role, normalizePermissionTokens(templates[role] ?? [])])
     ) as Record<string, string[]>,

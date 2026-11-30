@@ -399,26 +399,22 @@
           </div>
 
           <div
-            ref="previewViewport"
-            class="flex-1 min-w-0 bg-bg-primary-50 p-6 md:p-12 overflow-auto custom-scrollbar"
+            class="flex-1 bg-bg-primary-50 p-6 md:p-12 overflow-auto custom-scrollbar flex items-start"
           >
             <!-- 纸张预览 -->
             <div
               ref="previewContent"
-              :class="`orientation-${settings.orientation}`"
-              :style="{ width: `${paperSize.width}px`, minHeight: `${paperSize.height}px`, zoom: previewScale }"
-              class="preview-content mx-auto"
+              :class="[
+                `paper-${settings.paperSize.toLowerCase()}`,
+                `orientation-${settings.orientation}`
+              ]"
+              class="preview-content mx-auto shrink-0"
             >
-              <div class="print-page" :style="{ padding: `${PAGE_PADDING}px` }">
+              <div class="print-page">
                 <!-- 页面头部 -->
                 <div class="page-header">
                   <div class="logo-section">
-                    <img
-                      :src="siteLogoDisplayUrl || '/assets/logo.png'"
-                      :data-original-src="siteLogoUrl || undefined"
-                      :alt="siteTitle"
-                      class="logo"
-                    />
+                    <img src="/assets/logo.png" alt="VoiceHub Logo" class="logo" />
                     <!-- 竖线分割 -->
                     <div class="logo-divider" />
                     <!-- 学校logo -->
@@ -543,7 +539,7 @@ import { usePermissions } from '~/composables/usePermissions'
 import { useSiteConfig } from '~/composables/useSiteConfig'
 import { useAuth } from '~/composables/useAuth'
 import { downloadImageAsBase64, warmupPrintImages } from '~/utils/print-image-cache'
-import { toBlob } from 'html-to-image'
+import { toPng, toBlob } from 'html-to-image'
 import { jsPDF } from 'jspdf'
 import {
   Layout,
@@ -589,7 +585,7 @@ const { canPrintSchedule } = usePermissions()
 const { getAuthConfig } = useAuth()
 
 // 站点配置
-const { siteTitle, siteLogoUrl, siteLogoDisplayUrl, schoolLogoPrintUrl, schoolLogoPrintDisplayUrl, initSiteConfig } = useSiteConfig()
+const { siteTitle, schoolLogoPrintUrl, schoolLogoPrintDisplayUrl, initSiteConfig } = useSiteConfig()
 
 // 配置
 const config = useRuntimeConfig()
@@ -603,8 +599,6 @@ const isExporting = ref(false)
 const isExportingImage = ref(false)
 const isPrinting = ref(false)
 const previewContent = ref(null)
-const previewViewport = ref(null)
-const previewWidth = ref(null)
 
 // 打印设置
 const settings = ref({
@@ -651,30 +645,21 @@ const contentOptions = computed(() => [
   { key: 'showPlayTime', label: locale.value?.contentOptions?.playTime || 'Play time' }
 ])
 
-const PAGE_PADDING = 40
-const paperFormats = {
-  A4: { portraitWidth: 800, width: 210, height: 297 },
-  A3: { portraitWidth: 1132, width: 297, height: 420 },
-  Letter: { portraitWidth: 800, width: 215.9, height: 279.4 },
-  Legal: { portraitWidth: 800, width: 215.9, height: 355.6 }
+const paperWidths = {
+  A4: { portrait: 800, landscape: 1132 },
+  A3: { portrait: 1132, landscape: 1600 },
+  Letter: { portrait: 800, landscape: 1034 },
+  Legal: { portrait: 800, landscape: 1318 }
 }
 
-const paperSize = computed(() => {
-  const format = paperFormats[settings.value.paperSize] || paperFormats.A4
-  const longEdge = Math.round(format.portraitWidth * format.height / format.width)
-  return settings.value.orientation === 'landscape'
-    ? { width: longEdge, height: format.portraitWidth }
-    : { width: format.portraitWidth, height: longEdge }
-})
+const getPaperWidth = (paperSize, orientation) => {
+  return paperWidths[paperSize]?.[orientation] || paperWidths.A4.portrait
+}
 
-const previewScale = computed(() => Math.min(1, (previewWidth.value || paperSize.value.width) / paperSize.value.width))
-watch(previewViewport, (viewport, _previous, onCleanup) => {
-  if (!viewport) return
-  const observer = new ResizeObserver(([entry]) => {
-    previewWidth.value = Math.floor(entry.contentRect.width)
-  })
-  observer.observe(viewport)
-  onCleanup(() => observer.disconnect())
+// 计算属性
+const itemsPerPage = computed(() => {
+  const baseItems = settings.value.paperSize === 'A4' ? 20 : 30
+  return settings.value.orientation === 'landscape' ? Math.floor(baseItems * 1.4) : baseItems
 })
 
 const filteredSchedules = computed(() => {
@@ -832,9 +817,7 @@ const showListColumns = computed(() => {
 })
 
 // 两列时排期项改用窄版两行排版
-const isTwoColumnList = computed(() => settings.value.layoutStyle === 'classic' && (
-  settings.value.orientation === 'landscape' || settings.value.listColumns === 2
-))
+const isTwoColumnList = computed(() => showListColumns.value && settings.value.listColumns === 2)
 
 // 排期内容容器 class（预览与两条导出路径共用）
 const scheduleContentClass = computed(
@@ -1026,10 +1009,13 @@ const exportPDFForPrint = async (action = 'print', customFilename = null, { noti
   const pdfWidth = pdf.internal.pageSize.getWidth()
   const pdfHeight = pdf.internal.pageSize.getHeight()
 
-  const containerWidth = paperSize.value.width
-  const containerHeight = Math.round(containerWidth * pdfHeight / pdfWidth)
-  const availableWidth = containerWidth - PAGE_PADDING * 2
-  const availableHeight = containerHeight - PAGE_PADDING * 2
+  // 计算容器尺寸，与 generateAndDownloadImage 保持一致
+  const s = settings.value
+  const containerWidth = getPaperWidth(s.paperSize, s.orientation)
+
+  // 保持宽高比
+  const ratio = pdfHeight / pdfWidth
+  const containerHeight = Math.floor(containerWidth * ratio)
 
   // 创建分页容器（模拟单页纸张）
   const pageContainer = document.createElement('div')
@@ -1042,7 +1028,7 @@ const exportPDFForPrint = async (action = 'print', customFilename = null, { noti
     height: ${containerHeight}px;
     background: white;
     color: black;
-    padding: ${PAGE_PADDING}px;
+    padding: 40px;
     box-sizing: border-box;
     z-index: -9999;
     overflow: hidden;
@@ -1062,101 +1048,324 @@ const exportPDFForPrint = async (action = 'print', customFilename = null, { noti
     const sourceFooter = originalPrintPage.querySelector('.page-footer')
     const sourceContent = originalPrintPage.querySelector('.schedule-content')
 
+    // 如果找不到标准结构，尝试直接克隆（兼容旧版）
     if (!sourceContent) {
       throw new Error('排期内容结构不符合分页要求')
     }
-    for (const name of originalPrintPage.getAttributeNames().filter(name => name.startsWith('data-v-'))) {
-      pageContainer.setAttribute(name, '')
+
+    const scopeAttributeNames = originalPrintPage
+      .getAttributeNames()
+      .filter((name) => name.startsWith('data-v-'))
+
+    const applyScopeAttributes = (el) => {
+      scopeAttributeNames.forEach((name) => {
+        el.setAttribute(name, '')
+      })
+      return el
     }
-    const pageBody = document.createElement('div')
-    pageBody.style.cssText = `display: flex; flex-direction: column; min-height: ${availableHeight}px; transform-origin: top left;`
-    pageContainer.appendChild(pageBody)
 
-    const pageScale = () => Math.min(
-      1,
-      availableWidth / Math.max(pageBody.offsetWidth, pageBody.scrollWidth),
-      availableHeight / Math.max(pageBody.offsetHeight, pageBody.scrollHeight)
-    )
+    applyScopeAttributes(pageContainer)
 
-    let pagesRendered = 0
-    const renderPage = async () => {
+    // 辅助：渲染当前页并添加到PDF
+    const renderPage = async (isFirst) => {
+      // 在渲染前，清理页面中因为分页产生的空容器（如：没有子项的日期组、没有子项的表格），避免出现只有表头没有内容的孤立节点
+      const contentWrapper = pageContainer.querySelector('.schedule-content')
+      if (contentWrapper) {
+        const dGroups = contentWrapper.querySelectorAll('.date-group')
+        dGroups.forEach((dg) => {
+          if (dg.querySelectorAll('.schedule-item').length === 0) {
+            dg.remove()
+          } else {
+            const ptGroups = dg.querySelectorAll('.playtime-group')
+            ptGroups.forEach((ptg) => {
+              if (ptg.querySelectorAll('.schedule-item').length === 0) {
+                ptg.remove()
+              }
+            })
+            const ptWrappers = dg.querySelectorAll('.playtime-groups')
+            ptWrappers.forEach((ptw) => {
+              if (ptw.children.length === 0) ptw.remove()
+            })
+          }
+        })
+
+        const tableWrappers = contentWrapper.querySelectorAll('.schedule-table-wrapper')
+        tableWrappers.forEach((wrapper) => {
+          const table = wrapper.querySelector('.schedule-timetable')
+          if (table) {
+            // 移除没有歌曲项的 tbody (播放时间组)
+            table.querySelectorAll('tbody').forEach((tbody) => {
+              if (tbody.querySelectorAll('.song-item').length === 0) {
+                tbody.remove()
+              }
+            })
+            // 如果整个表格都没有歌曲项了，移除整个包装器
+            if (table.querySelectorAll('.song-item').length === 0) {
+              wrapper.remove()
+            }
+          }
+        })
+      }
+
       applyForceStyles(pageContainer)
+
+      // 预处理当前页面的图片
       await preprocessImages(pageContainer)
-      const scale = pageScale()
-      if (scale < 1) pageBody.style.transform = `scale(${scale})`
+
+      // 稍微等待渲染
+      await new Promise((r) => setTimeout(r, 100))
 
       const blob = await toBlob(pageContainer, {
-        pixelRatio: 2,
+        quality: 0.9,
+        pixelRatio: 2, // 保持清晰度
         width: containerWidth,
         height: containerHeight,
         style: { visibility: 'visible', opacity: '1', background: 'white' }
       })
+
       if (!blob) throw new Error('页面渲染失败')
+      const imgUrl = URL.createObjectURL(blob)
 
-      const bytes = new Uint8Array(await blob.arrayBuffer())
-      if (pagesRendered > 0) pdf.addPage()
-      pdf.addImage(bytes, 'PNG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST')
-      pagesRendered++
+      if (!isFirst) pdf.addPage()
+      pdf.addImage(imgUrl, 'PNG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST')
+
+      // 清理
+      URL.revokeObjectURL(imgUrl)
     }
 
-    let copies
-    const resetPage = () => {
-      pageBody.replaceChildren()
-      pageBody.style.transform = ''
-      if (sourceHeader) pageBody.appendChild(sourceHeader.cloneNode(true))
-      const content = sourceContent.cloneNode(false)
-      pageBody.appendChild(content)
-      copies = new Map([[sourceContent, content]])
+    // 辅助：重置页面容器（添加页眉页脚）
+    let currentContentWrapper = null
+    let currentGroupedContent = null
+
+    const resetPageContainer = () => {
+      pageContainer.innerHTML = ''
+
+      // 添加 Header
+      if (sourceHeader) {
+        const h = sourceHeader.cloneNode(true)
+        applyForceStyles(h)
+        pageContainer.appendChild(h)
+      }
+
+      // 创建内容区域
+      const cw = applyScopeAttributes(document.createElement('div'))
+      cw.className = scheduleContentClass.value
+
+      cw.style.margin = '0'
+      cw.style.padding = '0'
+      pageContainer.appendChild(cw)
+      currentContentWrapper = cw
+
+      const sourceGrouped = sourceContent?.querySelector('.grouped-content')
+      if (sourceGrouped) {
+        const gw = applyScopeAttributes(document.createElement('div'))
+        gw.className = sourceGrouped.className
+        cw.appendChild(gw)
+        currentGroupedContent = gw
+      } else {
+        currentGroupedContent = cw
+      }
+
+      // 添加 Footer (绝对定位到底部)
       if (sourceFooter) {
-        const footer = sourceFooter.cloneNode(true)
-        footer.style.marginTop = 'auto'
-        pageBody.appendChild(footer)
+        const f = sourceFooter.cloneNode(true)
+        applyForceStyles(f)
+        f.style.position = 'absolute'
+        f.style.bottom = '30px'
+        f.style.left = '40px'
+        f.style.right = '40px'
+        f.style.width = 'auto'
+        pageContainer.appendChild(f)
       }
     }
 
-    // 每页按需复制组路径，并保留日期、时段和表头。
-    const getPageParent = (source, additions) => {
-      if (copies.has(source)) return copies.get(source)
-      const parent = getPageParent(source.parentElement, additions)
-      const copy = source.cloneNode(false)
-      for (const heading of source.querySelectorAll(':scope > .group-title, :scope > .playtime-title, :scope > thead, :scope > .playtime-header-row')) {
-        copy.appendChild(heading.cloneNode(true))
-      }
-      parent.appendChild(copy)
-      copies.set(source, copy)
-      additions.push([source, copy])
-      return copy
+    // 分页处理状态
+    let isFirstPage = true
+    resetPageContainer()
+
+    // 检查是否溢出
+    // 我们预留 footer 高度 (约50px)
+    const MAX_CONTENT_HEIGHT = containerHeight - 60 // 简单的缓冲
+    const checkOverflow = () => {
+      return pageContainer.scrollHeight > containerHeight
     }
 
-    const appendItem = (source) => {
-      const additions = []
-      const parent = getPageParent(source.parentElement, additions)
-      const item = source.cloneNode(true)
-      parent.appendChild(item)
-      return { additions, item }
-    }
+    // 递归处理节点
+    // 策略：我们手动遍历主要结构，因为结构是已知的
+    const dateGroups = sourceContent.querySelectorAll('.date-group')
+    const directTableWrapper = sourceContent.querySelector('.schedule-table-wrapper')
 
-    resetPage()
-    await document.fonts.ready
-    let itemsOnPage = 0
-    const items = sourceContent.querySelectorAll('.schedule-item, .schedule-timetable > tbody > tr:not(.playtime-header-row)')
-    for (const source of items) {
-      const { additions, item } = appendItem(source)
-      if (itemsOnPage > 0 && Math.max(pageBody.offsetHeight, pageBody.scrollHeight) > availableHeight + 1) {
-        item.remove()
-        for (const [original, copy] of additions) {
-          copy.remove()
-          copies.delete(original)
+    if (dateGroups.length > 0) {
+      for (const group of dateGroups) {
+        // 1. 克隆 Date Group 容器和标题
+        const groupClone = group.cloneNode(false) // shallow
+        const groupTitle = group.querySelector('.group-title').cloneNode(true)
+        groupClone.appendChild(groupTitle)
+
+        currentGroupedContent.appendChild(groupClone)
+
+        // 检查标题是否溢出（极少见）
+        if (checkOverflow()) {
+          currentGroupedContent.removeChild(groupClone)
+          await renderPage(isFirstPage)
+          isFirstPage = false
+          resetPageContainer()
+          currentGroupedContent.appendChild(groupClone)
         }
-        await renderPage()
-        resetPage()
-        appendItem(source)
-        itemsOnPage = 0
+
+        // 2. 遍历 Date Group 的子元素 (Playtime Groups 或 Schedule List)
+        const children = Array.from(group.children).filter(
+          (el) => !el.classList.contains('group-title')
+        )
+
+        for (const child of children) {
+          if (child.classList.contains('playtime-groups')) {
+            // 处理时段组
+            const ptWrapper = applyScopeAttributes(document.createElement('div'))
+            ptWrapper.className = 'playtime-groups'
+            groupClone.appendChild(ptWrapper)
+
+            const ptGroups = child.querySelectorAll('.playtime-group')
+            for (const ptGroup of ptGroups) {
+              const ptGroupClone = ptGroup.cloneNode(false)
+              const ptTitle = ptGroup.querySelector('.playtime-title').cloneNode(true)
+              ptGroupClone.appendChild(ptTitle)
+              ptWrapper.appendChild(ptGroupClone)
+
+              const sourceList = ptGroup.querySelector('.schedule-list')
+
+              if (sourceList) {
+                const listWrapper = applyScopeAttributes(document.createElement('div'))
+                listWrapper.className = 'schedule-list'
+                ptGroupClone.appendChild(listWrapper)
+
+                let currentPtListWrapper = listWrapper
+
+                // 遍历排期项
+                const items = sourceList.querySelectorAll('.schedule-item')
+                for (const item of items) {
+                  const itemClone = item.cloneNode(true)
+                  currentPtListWrapper.appendChild(itemClone)
+
+                  if (checkOverflow()) {
+                    currentPtListWrapper.removeChild(itemClone)
+                    await renderPage(isFirstPage)
+                    isFirstPage = false
+                    resetPageContainer()
+
+                    // 在新页面重建路径
+                    const newGroup = group.cloneNode(false)
+                    newGroup.appendChild(group.querySelector('.group-title').cloneNode(true))
+                    currentGroupedContent.appendChild(newGroup)
+
+                    const newPtWrapper = applyScopeAttributes(document.createElement('div'))
+                    newPtWrapper.className = 'playtime-groups'
+                    newGroup.appendChild(newPtWrapper)
+
+                    const newPtGroup = ptGroup.cloneNode(false)
+                    newPtGroup.appendChild(ptGroup.querySelector('.playtime-title').cloneNode(true))
+                    newPtWrapper.appendChild(newPtGroup)
+
+                    const newListWrapper = applyScopeAttributes(document.createElement('div'))
+                    newListWrapper.className = 'schedule-list'
+                    newPtGroup.appendChild(newListWrapper)
+
+                    // 添加项
+                    newListWrapper.appendChild(itemClone)
+                    currentPtListWrapper = newListWrapper
+                  }
+                }
+              }
+            }
+          } else if (child.classList.contains('schedule-list')) {
+            // 处理直接列表
+            const listWrapper = applyScopeAttributes(document.createElement('div'))
+            listWrapper.className = 'schedule-list'
+            groupClone.appendChild(listWrapper)
+
+            // 我们需要一个可变的引用
+            let currentListWrapper = listWrapper
+
+            const items = child.querySelectorAll('.schedule-item')
+            for (const item of items) {
+              const itemClone = item.cloneNode(true)
+              currentListWrapper.appendChild(itemClone)
+
+              if (checkOverflow()) {
+                currentListWrapper.removeChild(itemClone)
+                await renderPage(isFirstPage)
+                isFirstPage = false
+                resetPageContainer()
+
+                // 重建路径
+                const newGroup = group.cloneNode(false)
+                newGroup.appendChild(group.querySelector('.group-title').cloneNode(true))
+                currentGroupedContent.appendChild(newGroup)
+
+                const newListWrapper = applyScopeAttributes(document.createElement('div'))
+                newListWrapper.className = 'schedule-list'
+                newGroup.appendChild(newListWrapper)
+
+                newListWrapper.appendChild(itemClone)
+                currentListWrapper = newListWrapper
+              }
+            }
+          }
+        }
       }
-      itemsOnPage++
+    } else if (directTableWrapper) {
+      // 处理顶层表格（timetable）
+      const tableWrapper = applyScopeAttributes(document.createElement('div'))
+      tableWrapper.className = 'schedule-table-wrapper'
+      currentContentWrapper.appendChild(tableWrapper)
+
+      const sourceTable = directTableWrapper.querySelector('.schedule-timetable')
+      if (sourceTable) {
+        const tableClone = sourceTable.cloneNode(false)
+        tableWrapper.appendChild(tableClone)
+
+        const thead = sourceTable.querySelector('thead')
+        if (thead) tableClone.appendChild(thead.cloneNode(true))
+
+        const tbodies = sourceTable.querySelectorAll('tbody')
+        for (const sourceTbody of tbodies) {
+          const tbodyClone = applyScopeAttributes(document.createElement('tbody'))
+          tableClone.appendChild(tbodyClone)
+          let currentTbody = tbodyClone
+
+          const rows = sourceTbody.querySelectorAll('tr')
+          for (const row of rows) {
+            const rowClone = row.cloneNode(true)
+            currentTbody.appendChild(rowClone)
+
+            if (checkOverflow()) {
+              currentTbody.removeChild(rowClone)
+              await renderPage(isFirstPage)
+              isFirstPage = false
+              resetPageContainer()
+
+              // 重建路径
+              const newTableWrapper = applyScopeAttributes(document.createElement('div'))
+              newTableWrapper.className = 'schedule-table-wrapper'
+              currentContentWrapper.appendChild(newTableWrapper)
+
+              const newTable = sourceTable.cloneNode(false)
+              newTableWrapper.appendChild(newTable)
+              if (thead) newTable.appendChild(thead.cloneNode(true))
+
+              const newTbody = applyScopeAttributes(document.createElement('tbody'))
+              newTable.appendChild(newTbody)
+
+              newTbody.appendChild(rowClone)
+              currentTbody = newTbody
+            }
+          }
+        }
+      }
     }
-    if (!items.length) copies.get(sourceContent).replaceWith(sourceContent.cloneNode(true))
-    await renderPage()
+
+    // 渲染最后一页
+    await renderPage(isFirstPage)
 
     if (action === 'print') {
       pdf.autoPrint()
@@ -1257,9 +1466,9 @@ const preprocessImages = async (element) => {
       img.style.setProperty('border-radius', '4px', 'important')
       img.style.setProperty('flex-shrink', '0', 'important')
     } else if (img.classList.contains('logo')) {
+      // 系统Logo按原尺寸显示
       img.style.setProperty('width', '70px', 'important')
       img.style.setProperty('height', 'auto', 'important')
-      img.style.setProperty('max-height', '60px', 'important')
       img.style.setProperty('object-fit', 'contain', 'important')
       img.style.setProperty('border-radius', '4px', 'important')
     } else if (img.classList.contains('song-cover')) {
@@ -1285,7 +1494,7 @@ const preprocessImages = async (element) => {
 const generateAndDownloadImage = async (sourceElement, filename, preProcessCallback = null) => {
   // 根据设置计算固定宽度，而不是依赖 offsetWidth (在移动端可能受屏幕宽度限制而不准确)
   const s = settings.value
-  const targetWidth = paperSize.value.width
+  const targetWidth = getPaperWidth(s.paperSize, s.orientation)
 
   const imageContainer = document.createElement('div')
   imageContainer.style.cssText = `
@@ -1297,7 +1506,7 @@ const generateAndDownloadImage = async (sourceElement, filename, preProcessCallb
       background: #ffffff;
       color: #1a1a1a;
       width: ${targetWidth}px;
-      padding: ${PAGE_PADDING}px;
+      padding: 40px;
       box-sizing: border-box;
       height: auto;
       pointer-events: none;
@@ -1317,7 +1526,7 @@ const generateAndDownloadImage = async (sourceElement, filename, preProcessCallb
   clonedPage.style.setProperty('background', 'white', 'important')
   clonedPage.style.setProperty('color', 'black', 'important')
   clonedPage.style.setProperty('box-sizing', 'border-box', 'important')
-  clonedPage.style.setProperty('width', `${targetWidth - PAGE_PADDING * 2}px`, 'important')
+  clonedPage.style.setProperty('width', `${targetWidth - 80}px`, 'important') // 减去 padding (40px * 2)
   clonedPage.style.setProperty('margin', '0 auto', 'important')
   clonedPage.style.setProperty('padding', '0', 'important')
   clonedPage.style.setProperty('height', 'auto', 'important')
@@ -1360,14 +1569,7 @@ const generateAndDownloadImage = async (sourceElement, filename, preProcessCallb
     // 图片解码已在 preprocessImages 中逐张等待，这里仅短暂缓冲渲染稳定
     await new Promise((resolve) => setTimeout(resolve, 100))
 
-    const innerWidth = targetWidth - PAGE_PADDING * 2
-    const scale = Math.min(1, innerWidth / Math.max(innerWidth, clonedPage.scrollWidth))
-    if (scale < 1) {
-      clonedPage.style.transformOrigin = 'top left'
-      clonedPage.style.transform = `scale(${scale})`
-    }
-    const contentHeight = Math.ceil(clonedPage.getBoundingClientRect().height) + PAGE_PADDING * 2
-    imageContainer.style.height = `${contentHeight}px`
+    const contentHeight = imageContainer.offsetHeight || imageContainer.scrollHeight
 
     // 动态调整像素比
     let pixelRatio = 2
@@ -1852,6 +2054,7 @@ watch(
   color: #1a1a1a;
   width: 100%;
   margin: 0 auto;
+  padding: 30px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   box-sizing: border-box;
   overflow: visible;
@@ -1862,7 +2065,6 @@ watch(
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
   margin-bottom: 32px;
   padding-bottom: 16px;
   border-bottom: 2px solid #d1d5db;
@@ -1872,13 +2074,11 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
 }
 
 .logo {
   width: 70px;
   height: auto;
-  max-height: 60px;
   object-fit: contain;
   border-radius: 4px;
 }
@@ -1889,18 +2089,6 @@ watch(
   background: linear-gradient(to bottom, #d1d5db, #636366, #d1d5db);
   border-radius: 1px;
   margin: 0 4px;
-}
-
-.title-section,
-.footer-left {
-  min-width: 0;
-}
-
-.title-section,
-.group-title,
-.playtime-title,
-.footer-left {
-  overflow-wrap: anywhere;
 }
 
 .school-logo-print {
@@ -2077,18 +2265,69 @@ watch(
   white-space: pre-wrap;
 }
 
+/* 纸张大小 - 固定尺寸预览 */
+.paper-a4 {
+  width: 800px;
+  min-height: 1132px;
+  flex-shrink: 0;
+}
+
+.paper-a4.orientation-landscape {
+  width: 1132px;
+  min-height: 800px;
+}
+
+.paper-a3 {
+  width: 1132px;
+  min-height: 1600px;
+  flex-shrink: 0;
+}
+
+.paper-a3.orientation-landscape {
+  width: 1600px;
+  min-height: 1132px;
+}
+
+.paper-letter {
+  width: 800px;
+  min-height: 1034px;
+  flex-shrink: 0;
+}
+
+.paper-letter.orientation-landscape {
+  width: 1034px;
+  min-height: 800px;
+}
+
+.paper-legal {
+  width: 800px;
+  min-height: 1318px;
+  flex-shrink: 0;
+}
+
+.paper-legal.orientation-landscape {
+  width: 1318px;
+  min-height: 800px;
+}
+
 /* 横向布局调整 */
 .orientation-landscape .page-header {
   flex-direction: row;
   justify-content: space-between;
 }
 
+.orientation-landscape .schedule-content.layout-classic {
+  columns: 2;
+  column-gap: 32px;
+}
+
 .orientation-landscape .date-group,
 .orientation-landscape .playtime-group {
+  break-inside: avoid;
   margin-bottom: 20px;
 }
 
-/* 经典列表双栏按序号左右配对，保持预览与导出顺序一致。 */
+/* 纵向经典列表两列分栏：相邻序号左右成对 */
 .schedule-content.layout-classic.is-two-column .schedule-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

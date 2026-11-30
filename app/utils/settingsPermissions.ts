@@ -78,8 +78,6 @@ export const SUPER_ADMIN_ONLY_SETTING_FIELDS = [
   'siteTitle',
   'siteDescription',
   'siteLogoUrl',
-  'siteLogoSquareUrl',
-  'siteLogoDarkUrl',
   'schoolLogoHomeUrl',
   'schoolLogoPrintUrl',
   'icpNumber',
@@ -87,6 +85,7 @@ export const SUPER_ADMIN_ONLY_SETTING_FIELDS = [
   'showBeianIcon',
   'submissionGuidelines',
   'showBlacklistKeywords',
+  'submissionNoteRequiresApproval',
   // 全站统计代码与自定义 CSS：原样注入 SSR 页面
   'statisticsCode',
   'statisticsCodeEnabled',
@@ -98,7 +97,6 @@ export const SUPER_ADMIN_ONLY_SETTING_FIELDS = [
   'registerEmailRequired',
   'registerRequiresGradeClass',
   'forcePasswordChangeOnFirstLogin',
-  'broadcastEnhancedSafety',
   // 学生隐私与匿名投稿
   'hideStudentInfo',
   'allowAnonymousSubmission',

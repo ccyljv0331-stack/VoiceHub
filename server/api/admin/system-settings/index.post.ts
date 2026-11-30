@@ -1,8 +1,7 @@
-import { hasAdminPermission, PRIV_LOGS, PRIV_ORGANIZATION_LABEL } from '~~/app/utils/admin-permissions'
-import { ORGANIZATION_LABEL_FIELDS, parseOrganizationLabel } from '~/utils/organization-labels'
+import { hasAdminPermission, PRIV_LOGS } from '~~/app/utils/admin-permissions'
 import { db } from '~/drizzle/db'
-import { broadcastPlayback, systemSettings } from '~/drizzle/schema'
-import { eq, lte } from 'drizzle-orm'
+import { astrbotBindings, astrbotBindTickets, systemSettings } from '~/drizzle/schema'
+import { eq, isNotNull } from 'drizzle-orm'
 import { SMTP_PASSWORD_MASK, SECRET_FIELD_MASK, maskSystemSettingsSecrets } from './secretMask'
 import { findSuperAdminOnlySettingFields, stripSuperAdminOnlySettingFields } from '~/utils/settingsPermissions'
 import { isValidAstrbotWeeklyConfigInput, normalizeAstrbotWeeklyConfig } from '~~/server/utils/astrbot-weekly-config'
@@ -32,6 +31,7 @@ import {
 import { parseThemeArray, validateThemeConfig } from '~~/server/utils/theme-config'
 import { fetchGradeClassOptions } from '~~/server/utils/grade-class-options'
 import { normalizeAstrbotBaseUrl } from '~~/server/utils/astrbot-notification'
+import { isAstrbotBindingConfigChange } from '~~/server/utils/astrbot-bind-ticket'
 import {
   ASTRBOT_GROUP_EVENT_KEYS,
   normalizeAstrbotGroupEvents,
@@ -41,10 +41,6 @@ import {
 import { ASTRBOT_PLATFORMS } from '~~/server/utils/astrbot-platforms'
 import { ESA_CAPTCHA_ENDPOINTS, parseEsaCaptchaScenes } from '~/utils/esaCaptcha'
 import { invalidScopeFields, isAdminSettingsScope, pickScopeSettings } from '~~/server/utils/admin-settings-scope'
-import { lockBroadcast, readEnhancedBroadcastSafety } from '~~/server/services/broadcastPlayback'
-import { getServerDate } from '~~/server/utils/serverTime'
-
-type SettingsTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 /**
  * 解析数据库中存储的平台数组（历史脏数据/异常写入时回退默认值）
@@ -211,15 +207,6 @@ export default defineEventHandler(async (event) => {
 
     // 验证请求体
     let updateData: any = {}
-    for (const field of ORGANIZATION_LABEL_FIELDS) {
-      if (!body || !Object.hasOwn(body, field)) continue
-      if (!hasAdminPermission(user, PRIV_ORGANIZATION_LABEL)) {
-        throw createApiError(403, SERVER_ERROR_CODES.COMMON_INSUFFICIENT_PERMISSION, '仅超级管理员可修改组织显示名称')
-      }
-      const label = parseOrganizationLabel(body[field])
-      if (label === null) throw createApiError(400, SERVER_ERROR_CODES.COMMON_INVALID_PARAMS, '组织显示名称无效')
-      updateData[field] = label
-    }
 
     // 获取当前设置，用于验证依赖配置的完整性
     const settingsResult = await db.select().from(systemSettings).limit(1)
@@ -312,17 +299,8 @@ export default defineEventHandler(async (event) => {
       updateData.siteTitle = body.siteTitle
     }
 
-    for (const field of ['siteLogoUrl', 'siteLogoSquareUrl', 'siteLogoDarkUrl'] as const) {
-      if (body[field] === undefined) continue
-      const logo = body[field]
-      if (
-        typeof logo !== 'string' ||
-        (logo && (field !== 'siteLogoUrl' || logo.startsWith('data:')) &&
-          (logo.length > 350000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)))
-      ) {
-        throw createError({ statusCode: 400, message: '站点 Logo 格式无效或文件大于 256 KiB' })
-      }
-      updateData[field] = logo
+    if (body.siteLogoUrl !== undefined) {
+      updateData.siteLogoUrl = body.siteLogoUrl
     }
 
     if (body.schoolLogoHomeUrl !== undefined) {
@@ -1521,34 +1499,44 @@ export default defineEventHandler(async (event) => {
       updateData[field] = days
     }
 
-    if (body.broadcastEnhancedSafety !== undefined) {
-      if (typeof body.broadcastEnhancedSafety !== 'boolean') {
-        throw createApiError(400, SERVER_ERROR_CODES.COMMON_INVALID_PARAMS, '增强安全控制模式必须是布尔值')
-      }
-      updateData.broadcastEnhancedSafety = body.broadcastEnhancedSafety
-    }
     if (isAdminSettingsScope(scope)) {
       updateData = pickScopeSettings(scope, updateData)
     }
 
-    async function writeSettings(source: typeof db | SettingsTransaction, settingId?: number) {
-      const [record] = settingId === undefined
-        ? await source.insert(systemSettings).values({ ...SYSTEM_SETTINGS_DEFAULTS, ...updateData }).returning()
-        : await source.update(systemSettings).set(updateData).where(eq(systemSettings.id, settingId)).returning()
-      return record
-    }
-
-    settings = updateData.broadcastEnhancedSafety === undefined
-      ? await writeSettings(db, settings?.id)
-      : await db.transaction(async tx => {
-          await lockBroadcast(tx)
-          if (updateData.broadcastEnhancedSafety === false && await readEnhancedBroadcastSafety(tx)) {
-            // 保护模式下已经失效的终端不恢复控制权。
-            await tx.delete(broadcastPlayback).where(lte(broadcastPlayback.expiresAt, getServerDate()))
-          }
-          const [current] = await tx.select({ id: systemSettings.id }).from(systemSettings).limit(1)
-          return writeSettings(tx, current?.id)
+    if (!settings) {
+      const newSettingsResult = await db
+        .insert(systemSettings)
+        .values({
+          ...SYSTEM_SETTINGS_DEFAULTS,
+          scheduleDaysBeforeEnabled: SYSTEM_SETTINGS_DEFAULTS.scheduleDaysBeforeEnabled,
+          scheduleDaysBefore: SYSTEM_SETTINGS_DEFAULTS.scheduleDaysBefore,
+          scheduleDaysAfterEnabled: SYSTEM_SETTINGS_DEFAULTS.scheduleDaysAfterEnabled,
+          scheduleDaysAfter: SYSTEM_SETTINGS_DEFAULTS.scheduleDaysAfter,
+          ...updateData
         })
+        .returning()
+      settings = newSettingsResult[0]
+    } else {
+      // 如果存在，更新设置
+      const id = settings.id
+      if (['astrbotToken', 'astrbotEnabled', 'astrbotPlatforms'].some((field) => Object.hasOwn(updateData, field))) {
+        settings = await db.transaction(async (tx) => {
+          const [before] = await tx.select().from(systemSettings).where(eq(systemSettings.id, id)).for('update')
+          const [after] = await tx.update(systemSettings).set(updateData).where(eq(systemSettings.id, id)).returning()
+          if (before && after && isAstrbotBindingConfigChange(before, after)) {
+            await tx.delete(astrbotBindTickets)
+            await tx.update(astrbotBindings).set({ passwordResetGrantId: null })
+              .where(isNotNull(astrbotBindings.passwordResetGrantId))
+          }
+          return after
+        })
+      } else {
+        ;[settings] = await db.update(systemSettings).set(updateData).where(eq(systemSettings.id, id)).returning()
+      }
+    }
+    if (!settings) {
+      throw createApiError(409, SERVER_ERROR_CODES.COMMON_TARGET_NOT_FOUND, '系统配置已变更，请刷新后重试')
+    }
 
     if (updateData.telemetryEnabled !== undefined) {
       try {

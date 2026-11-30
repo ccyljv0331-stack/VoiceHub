@@ -1,11 +1,13 @@
 import { readBody } from 'h3'
 import { db } from '~/drizzle/db'
 import { playTimes, schedules, songs } from '~/drizzle/schema'
-import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte } from 'drizzle-orm'
 import { createApiError } from '~~/server/utils/apiError'
 import { SERVER_ERROR_CODES } from '~~/server/config/constants'
-import { parseScheduleReplayRequestId, resolveScheduleReplayBindings } from '~~/server/utils/scheduleReplayBinding'
-import { assertSchedulePlacement, isSchedulePlayTimeEnabled, loadSongTitleMap } from '~~/server/utils/schedulePlacementConstraint'
+import { restoreCardCodeAfterScheduleRemoval } from '~~/server/services/cardCodeLifecycleService'
+import { parseScheduleReplayRequestId, resolveScheduleReplayBindings, restoreReplayRequestsToPending } from '~~/server/utils/scheduleReplayBinding'
+import { assertSchedulePlacement, loadSongTitleMap } from '~~/server/utils/schedulePlacementConstraint'
+import { getServerDate } from '~~/server/utils/serverTime'
 
 const MAX_SCHEDULE_ITEMS = 1000
 
@@ -60,24 +62,21 @@ export default defineEventHandler(async (event) => {
   const inputDateStr = parsePlayDate(body?.playDate)
   const playTimeId = parsePlayTimeId(body?.playTimeId)
   const scheduleItems = parseScheduleItems(body?.songs)
-  const confirmedDrafts = new Map<number, string>(
-    Array.isArray(body?.confirmedDrafts) ? body.confirmedDrafts
-      .filter((draft: any) => Number.isInteger(draft?.id) && typeof draft?.updatedAt === 'string')
-      .map((draft: any) => [draft.id, draft.updatedAt]) : []
-  )
 
   const playDate = new Date(inputDateStr + 'T00:00:00.000Z')
   const startOfDay = new Date(inputDateStr + 'T00:00:00.000Z')
   const endOfDay = new Date(inputDateStr + 'T23:59:59.999Z')
 
+  const whereConditions = [
+    gte(schedules.playDate, startOfDay),
+    lte(schedules.playDate, endOfDay)
+  ]
+  if (playTimeId) {
+    whereConditions.push(eq(schedules.playTimeId, playTimeId))
+  }
+
   const songIds = Array.from(new Set(scheduleItems.map((item) => item.songId)))
   const result = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('voicehub:schedule-drafts'), hashtext(${inputDateStr}))`)
-    const temporary = playTimeId === null && await isSchedulePlayTimeEnabled(tx)
-    const whereConditions = [gte(schedules.playDate, startOfDay), lte(schedules.playDate, endOfDay)]
-    if (playTimeId !== null) {
-      whereConditions.push(eq(schedules.playTimeId, playTimeId))
-    }
     if (playTimeId) {
       const playTime = await tx
         .select({ id: playTimes.id })
@@ -105,13 +104,16 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    // 保留排期已绑定的重播申请。
+    // 覆盖前先取出窗口内排期，用于返还被移除的已发布排期的点歌券与重播申请
     const schedulesToReplace = await tx
       .select({
         songId: schedules.songId,
-        replayRequestId: schedules.replayRequestId
+        replayRequestId: schedules.replayRequestId,
+        isDraft: schedules.isDraft,
+        cardCodeId: songs.cardCodeId
       })
       .from(schedules)
+      .leftJoin(songs, eq(schedules.songId, songs.id))
       .where(and(...whereConditions))
 
     const previousBindings = new Map<number, number>()
@@ -120,21 +122,71 @@ export default defineEventHandler(async (event) => {
     }
     const resolvedItems = await resolveScheduleReplayBindings(tx, scheduleItems, previousBindings)
     await assertSchedulePlacement(
-      { playTimeId, items: resolvedItems, allowOverride: temporary || body.allowPlacementOverride === true },
+      { playTimeId, items: resolvedItems },
       await loadSongTitleMap(songIds, tx),
       tx
     )
 
-    const draftsToReplace = await tx.select({ id: schedules.id, updatedAt: schedules.updatedAt })
-      .from(schedules)
-      .where(and(...whereConditions, eq(schedules.isDraft, true)))
-      .for('update')
-    if (draftsToReplace.length !== confirmedDrafts.size ||
-        draftsToReplace.some((draft) => confirmedDrafts.get(draft.id) !== draft.updatedAt.toISOString())) {
-      throw createApiError(409, SERVER_ERROR_CODES.SCHEDULE_DRAFT_OVERWRITE_CHANGED, '排期草稿已变化，请重新确认覆盖')
-    }
-    if (draftsToReplace.length > 0) {
-      await tx.delete(schedules).where(inArray(schedules.id, draftsToReplace.map((draft) => draft.id)))
+    await tx.delete(schedules).where(and(...whereConditions))
+
+    // 与逐条移除排期的行为保持一致：被覆盖的已发布排期一律返还点歌券、回退重播申请，
+    // 否则草稿转正式发布时找不到 PENDING 申请，重播标识会丢失
+    const removedPublishedSongIds = Array.from(
+      new Set(
+        schedulesToReplace.filter((s) => !s.isDraft).map((s) => s.songId)
+      )
+    )
+
+    if (removedPublishedSongIds.length > 0) {
+      const otherPublished = await tx
+        .select({ songId: schedules.songId })
+        .from(schedules)
+        .where(
+          and(
+            eq(schedules.isDraft, false),
+            inArray(schedules.songId, removedPublishedSongIds)
+          )
+        )
+      const songsWithOtherSchedules = new Set(otherPublished.map((s) => s.songId))
+      const finalRestoreIds = removedPublishedSongIds.filter(
+        (songId) => !songsWithOtherSchedules.has(songId)
+      )
+
+      if (finalRestoreIds.length > 0) {
+        const finalRestoreIdSet = new Set(finalRestoreIds)
+        const restoreCardCodeMap = new Map<number, number>()
+        for (const replaced of schedulesToReplace) {
+          if (
+            !replaced.isDraft &&
+            replaced.cardCodeId &&
+            finalRestoreIdSet.has(replaced.songId)
+          ) {
+            restoreCardCodeMap.set(replaced.songId, replaced.cardCodeId)
+          }
+        }
+
+        for (const [songId, cardCodeId] of restoreCardCodeMap) {
+          const restoreResult = await restoreCardCodeAfterScheduleRemoval(tx, {
+            songId,
+            cardCodeId,
+            operatorId: user.id
+          })
+          if (
+            !restoreResult.changed &&
+            ['CONCURRENT_CHANGE', 'MISSING_CARD_CODE'].includes(
+              String(restoreResult.reason || '')
+            )
+          ) {
+            throw createApiError(409, SERVER_ERROR_CODES.SONG_CARD_RESTORE_FAILED, '点歌券返还失败，保存草稿已终止')
+          }
+        }
+
+        await restoreReplayRequestsToPending({
+          tx,
+          songIds: finalRestoreIds,
+          at: getServerDate()
+        })
+      }
     }
 
     if (scheduleItems.length > 0) {

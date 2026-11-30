@@ -17,11 +17,10 @@ import {
   parseScheduleReplayRequestId,
   restoreReplayRequestsToPending
 } from '~~/server/utils/scheduleReplayBinding'
-import { assertSchedulePlacement, assertSchedulePublishSlot, loadSongTitleMap } from '~~/server/utils/schedulePlacementConstraint'
+import { assertSchedulePlacement, loadSongTitleMap } from '~~/server/utils/schedulePlacementConstraint'
 import { getServerDate } from '~~/server/utils/serverTime'
 
 import { recordAdminAudit } from '~~/server/utils/admin-audit'
-import { assertScheduleBroadcastConfirmed, lockBroadcast } from '~~/server/services/broadcastPlayback'
 export default defineEventHandler(async (event) => {
   const user = event.context.user
 
@@ -93,9 +92,6 @@ export default defineEventHandler(async (event) => {
 
     // 开始事务
     await db.transaction(async (tx) => {
-      await lockBroadcast(tx)
-      await assertSchedulePublishSlot(playTimeId, tx)
-      await assertScheduleBroadcastConfirmed(tx, inputDateStr, playTimeId, !playTimeId, body.broadcastConfirmation)
       // 1. 构建查询条件：指定日期 + (可选)指定时段
       const whereConditions = [
         gte(schedules.playDate, startOfDay),
@@ -141,7 +137,7 @@ export default defineEventHandler(async (event) => {
 
       const resolvedItems = await resolveScheduleReplayBindings(tx, scheduleItems, previousReplayBindings)
       await assertSchedulePlacement(
-        { playTimeId, items: resolvedItems, allowOverride: body.allowPlacementOverride === true },
+        { playTimeId, items: resolvedItems },
         await loadSongTitleMap(Array.from(new Set(songIds)), tx),
         tx
       )

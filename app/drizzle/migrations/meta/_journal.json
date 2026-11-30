@@ -432,29 +432,8 @@
     {
       "idx": 61,
       "version": "7",
-      "when": 1795280301679,
-      "tag": "20261121165821_broadcast_playback",
-      "breakpoints": true
-    },
-    {
-      "idx": 62,
-      "version": "7",
-      "when": 1795280513966,
-      "tag": "20261121170153_organization_display_labels",
-      "breakpoints": true
-    },
-    {
-      "idx": 63,
-      "version": "7",
-      "when": 1795967065468,
-      "tag": "20261129154425_site_logo_variants",
-      "breakpoints": true
-    },
-    {
-      "idx": 64,
-      "version": "7",
-      "when": 1796004265167,
-      "tag": "20261130020425_broadcast_enhanced_safety",
+      "when": 1795358003972,
+      "tag": "20261122143323_add_astrbot_binding_ticket_and_reset_grant",
       "breakpoints": true
     }
   ]
