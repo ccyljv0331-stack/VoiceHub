@@ -219,7 +219,7 @@ const handleImageError = (event) => {
   border: 1px solid #d1d5db;
   padding: 8px;
   vertical-align: top;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .schedule-timetable th {
@@ -256,6 +256,7 @@ const handleImageError = (event) => {
 
 .song-item {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-start;
 }
@@ -263,6 +264,7 @@ const handleImageError = (event) => {
 .song-cover {
   width: 36px;
   height: 36px;
+  max-width: 100%;
   border-radius: 4px;
   object-fit: cover;
   flex-shrink: 0;
@@ -273,24 +275,21 @@ const handleImageError = (event) => {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 56px;
 }
 
 .song-title {
   font-weight: bold;
   color: #1a1a1a;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
 .title-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* 打印用重播标识 */
@@ -325,28 +324,21 @@ const handleImageError = (event) => {
   color: #636366;
   font-size: 11px;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .song-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   color: #636366;
   font-size: 10px;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .song-requester,
 .song-votes {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .meta-divider {

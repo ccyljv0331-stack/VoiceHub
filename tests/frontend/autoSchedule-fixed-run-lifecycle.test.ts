@@ -84,6 +84,7 @@ function createScheduleRun(requestSongDuration) {
 
   const context = vm.createContext({
     can: () => true,
+    needsPlayTimeSelection: ref(false),
     computed,
     ref,
     AbortController,

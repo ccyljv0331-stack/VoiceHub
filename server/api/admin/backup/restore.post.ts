@@ -1,5 +1,6 @@
 import { normalizeSubmittedTemplates } from '~~/server/utils/permission-admin'
-import { normalizePermissionTokens } from '~~/app/utils/admin-permissions'
+import { hasAdminPermission, normalizePermissionTokens, PRIV_ORGANIZATION_LABEL } from '~~/app/utils/admin-permissions'
+import { ORGANIZATION_LABEL_FIELDS, parseOrganizationLabel } from '~/utils/organization-labels'
 import { recordAdminAudit } from '~~/server/utils/admin-audit'
 import { defineEventHandler, readBody, readMultipartFormData } from 'h3'
 import { db } from '~/drizzle/db'
@@ -42,6 +43,7 @@ import { restoreAstrbotBindings } from '~~/server/utils/astrbot-backup'
 import { validateThemeConfig } from '~~/server/utils/theme-config'
 import { createApiError } from '~~/server/utils/apiError'
 import { clearDefaultPlayTime } from '~~/server/utils/play-time-default'
+import { readBroadcastPolicyBackup } from '~~/server/utils/play-slot'
 import { SERVER_ERROR_CODES } from '~~/server/config/constants'
 import { normalizeScheduleVisibilitySettings } from '~~/server/utils/system-settings-defaults'
 import { syncAllSequences } from '~~/server/utils/sequence-sync'
@@ -1044,7 +1046,7 @@ export default defineEventHandler(async (event) => {
 
                       case 'playTimes':
                         // 动态构建播放时段数据，自动跳过不存在的字段
-                        const playTimeData: any = {}
+                        const playTimeData: any = readBroadcastPolicyBackup(record)
                         const playTimeFields = ['name', 'startTime', 'endTime', 'description', 'weekdays']
 
                         playTimeFields.forEach((field) => {
@@ -1172,14 +1174,14 @@ export default defineEventHandler(async (event) => {
                         break
 
                       case 'gradeClass':
-                        // 年级班级配置（唯一约束 grade+class）
+                        // 年级学院配置（唯一约束 grade+class）
                         const gradeClassData = {
                           grade: typeof record.grade === 'string' ? record.grade.trim() : '',
                           class: typeof record.class === 'string' ? record.class.trim() : ''
                         }
                         // 空行直接跳过，避免空值配置行锁死配置优先校验
                         if (!gradeClassData.grade || !gradeClassData.class) {
-                          stats.warnings.push(`gradeClass 记录 ${record.id ?? ''} 年级或班级为空，已跳过`)
+                          stats.warnings.push(`gradeClass 记录 ${record.id ?? ''} 年级或学院为空，已跳过`)
                           break
                         }
 
@@ -1215,6 +1217,16 @@ export default defineEventHandler(async (event) => {
                         break
 
                       case 'systemSettings':
+                        if (hasAdminPermission(user, PRIV_ORGANIZATION_LABEL)) {
+                          for (const field of ORGANIZATION_LABEL_FIELDS) {
+                            if (!Object.hasOwn(record, field)) continue
+                            const label = parseOrganizationLabel(record[field])
+                            if (label !== null) record[field] = label
+                            else delete record[field]
+                          }
+                        } else {
+                          for (const field of ORGANIZATION_LABEL_FIELDS) delete record[field]
+                        }
                         // 动态构建系统设置数据，自动跳过不存在的字段
                         let systemSettingsData: any = {}
                         const systemSettingsFields = [
@@ -1225,7 +1237,11 @@ export default defineEventHandler(async (event) => {
                           'enabledThemes',
                           'telemetryEnabled',
                           'siteTitle',
+                          ...ORGANIZATION_LABEL_FIELDS,
                           'siteLogoUrl',
+                          'siteLogoSquareUrl',
+                          'siteLogoDarkUrl',
+                          'broadcastEnhancedSafety',
                           'schoolLogoHomeUrl',
                           'schoolLogoPrintUrl',
                           'siteDescription',

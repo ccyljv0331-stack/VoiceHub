@@ -145,7 +145,7 @@ export async function exportBackupData(): Promise<{ json: string; filename: stri
     playTimes: { query: () => db.select().from(playTimes), description: '播出时段' },
     requestTimes: { query: () => db.select().from(requestTimes), description: '请求时段' },
     semesters: { query: () => db.select().from(semesters), description: '学期数据' },
-    gradeClass: { query: () => db.select().from(gradeClass), description: '年级班级配置' },
+    gradeClass: { query: () => db.select().from(gradeClass), description: '年级学院配置' },
     notifications: { query: () => db.select().from(notifications), description: '通知数据' },
     notificationSettings: { query: () => db.select().from(notificationSettings), description: '通知设置' },
     songBlacklist: { query: () => db.select().from(songBlacklists), description: '歌曲黑名单' },

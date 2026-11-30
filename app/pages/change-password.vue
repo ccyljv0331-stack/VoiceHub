@@ -5,7 +5,7 @@
       <div class="info-section">
         <div class="info-content">
           <div class="logo-section">
-            <img alt="VoiceHub Logo" class="brand-logo" :src="getLogo()" />
+            <img alt="VoiceHub Logo" class="brand-logo" :src="siteLogoDarkDisplayUrl || siteLogoDisplayUrl || getLogo()" />
             <h1 v-if="siteTitle" class="brand-title">{{ siteTitle }}</h1>
           </div>
 
@@ -107,7 +107,7 @@ import { useLocale } from '~/utils/locale'
 import { useThemeImage } from '~/composables/useThemeImage'
 
 // 使用站点配置
-const { siteTitle, initSiteConfig } = useSiteConfig()
+const { siteTitle, initSiteConfig, siteLogoDarkDisplayUrl, siteLogoDisplayUrl } = useSiteConfig()
 const { changePassword: locale } = useLocale()
 const { getLogo } = useThemeImage()
 

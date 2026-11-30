@@ -36,19 +36,14 @@ import { useThemeImage } from '~/composables/useThemeImage'
 const {
   siteTitle,
   initSiteConfig,
-  logoUrl,
+  themedSiteLogoDisplayUrl,
   schoolLogoHomeDisplayUrl,
   icp: icpNumber
 } = useSiteConfig()
 const { pages } = useLocale()
 const locale = computed(() => pages.value?.login || {})
-// 主品牌Logo优先使用SVG，其次使用站点配置中非ICO的地址
 const { getLogo } = useThemeImage()
-const brandLogoSrc = computed(() => {
-  const url = logoUrl.value
-  if (url && !url.endsWith('.ico')) return url
-  return getLogo()
-})
+const brandLogoSrc = computed(() => themedSiteLogoDisplayUrl.value || getLogo())
 
 // 在组件挂载后初始化站点配置
 onMounted(async () => {
